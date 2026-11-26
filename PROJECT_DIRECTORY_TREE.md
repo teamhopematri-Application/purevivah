@@ -1,0 +1,135 @@
+
+# Project directory tree for Truenikaah
+
+Generated on: 2026-07-12
+
+Root: / (workspace root: Truenikaah)
+
+Files and folders:
+
+analysis_options.yaml
+flutter_app.iml
+PROJECT_DIRECTORY_TREE.md
+pubspec.yaml
+README.md
+android/
+	build.gradle.kts
+	flutter_app_android.iml
+	gradle.properties
+	gradlew
+	gradlew.bat
+	local.properties
+	settings.gradle.kts
+	app/
+		build.gradle.kts
+		src/
+build/
+	1de40a42c985217e7c911ce0caeb4866/
+		_composite.stamp
+		gen_dart_plugin_registrant.stamp
+		gen_localizations.stamp
+	app/
+		deeplink.json
+		generated/
+		intermediates/
+		kotlin/
+		outputs/
+		tmp/
+	flutter_secure_storage/
+		generated/
+		intermediates/
+		outputs/
+		tmp/
+	jni/
+		generated/
+		intermediates/
+		outputs/
+		tmp/
+	jni_flutter/
+		generated/
+		intermediates/
+		outputs/
+		tmp/
+	reports/
+		problems/
+ios/
+	Flutter/
+		AppFrameworkInfo.plist
+		Debug.xcconfig
+		flutter_export_environment.sh
+		Generated.xcconfig
+		Release.xcconfig
+		ephemeral/
+	Runner/
+		AppDelegate.swift
+		GeneratedPluginRegistrant.h
+		GeneratedPluginRegistrant.m
+		Info.plist
+		Runner-Bridging-Header.h
+		SceneDelegate.swift
+		Assets.xcassets/
+		Base.lproj/
+	Runner.xcodeproj/
+		project.pbxproj
+	Runner.xcodeworkspace/
+		xcshareddata/
+	Runner.xcworkspace/
+		contents.xcworkspacedata
+		xcshareddata/
+	Runner.xcworkspace/
+		contents.xcworkspacedata
+	RunnerTests/
+		RunnerTests.swift
+lib/
+	auth_gate.dart
+	auth_service.dart
+	auth_storage.dart
+	dashboard_screen.dart
+	dashboard.dart
+	login_screen.dart
+	main.dart
+	matches.dart
+	membership_plans_page.dart
+	my_profile.dart
+	registration_screen.dart
+	search_page.dart
+	widgets/
+		app_top_bar.dart
+		bottom_nav_bar.dart
+linux/
+	CMakeLists.txt
+	flutter/
+		CMakeLists.txt
+		generated_plugin_registrant.cc
+		generated_plugin_registrant.h
+		generated_plugins.cmake
+		ephemeral/
+	runner/
+		CMakeLists.txt
+		main.cc
+		my_application.cc
+		my_application.h
+macos/
+	Flutter/
+		Flutter-Debug.xcconfig
+		Flutter-Release.xcconfig
+		GeneratedPluginRegistrant.swift
+		ephemeral/
+	Runner/
+		...
+	Runner.xcodeproj/
+		...
+	Runner.xcworkspace/
+		...
+	RunnerTests/
+test/
+	widget_test.dart
+web/
+	index.html
+	manifest.json
+	icons/
+windows/
+	CMakeLists.txt
+	flutter/
+		runner/
+			
