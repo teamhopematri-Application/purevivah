@@ -1,4 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/in_app_purchase_android.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'membership_api_service.dart';
+import 'messaging_page.dart';
+import 'notifications_page.dart';
 
 const Color kPrimary = Color(0xffE91E63);
 const Color kBackground = Color(0xffFFF8FB);
@@ -17,6 +27,16 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
   int selectedBottomIndex = 0;
   String billingMode = 'monthly'; // monthly / yearly
   String selectedPlanId = 'pro';
+  final InAppPurchase _inAppPurchase = InAppPurchase.instance;
+  final MembershipApiService _membershipApi = MembershipApiService();
+  StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
+  final Set<String> _processingPurchases = {};
+  final Map<String, ProductDetails> _storeProducts = {};
+  final Map<String, MembershipStoreProduct> _storeProductConfig = {};
+  bool _storeAvailable = false;
+  bool _purchasePending = false;
+  String _currentPlanName = 'Free Membership';
+  String? _currentPlanExpiry;
 
   final List<MembershipPlan> plans = [
     MembershipPlan(
@@ -81,8 +101,8 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
     ),
     MembershipPlan(
       id: 'till_nikah',
-      name: 'Till Nikah Plan',
-      subtitle: 'Best value',
+      name: '10-Year Access',
+      subtitle: 'One-time access for 10 years',
       icon: Icons.favorite_border,
       color: Color(0xff7C3AED),
       oneTimePrice: 11999,
@@ -97,7 +117,7 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
         'Profile review every 3 months',
         'Free guardian/wali add-on',
         'Priority support',
-        'Access until marriage',
+        'Access for 10 years',
       ],
       isOneTime: true,
     ),
@@ -124,6 +144,256 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _purchaseSubscription = _inAppPurchase.purchaseStream.listen(
+      _handlePurchaseUpdates,
+      onError: (Object error) {
+        debugPrint('Store purchase stream error: $error');
+        _showMessage('The store could not complete the purchase.');
+      },
+    );
+    _loadMembershipData();
+  }
+
+  @override
+  void dispose() {
+    _purchaseSubscription?.cancel();
+    super.dispose();
+  }
+
+  String? get _storePlatform {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return 'ios';
+    if (defaultTargetPlatform == TargetPlatform.android) return 'android';
+    return null;
+  }
+
+  Future<void> _loadMembershipData() async {
+    await _refreshCurrentPlan();
+    final platform = _storePlatform;
+    if (platform == null) return;
+
+    try {
+      final available = await _inAppPurchase.isAvailable();
+      final configuredProducts = await _membershipApi.fetchStoreProducts(
+        platform,
+      );
+      if (!available || configuredProducts.isEmpty) {
+        if (mounted) setState(() => _storeAvailable = false);
+        return;
+      }
+
+      final response = await _inAppPurchase.queryProductDetails(
+        configuredProducts.map((product) => product.productId).toSet(),
+      );
+      final matchedProducts = <String, ProductDetails>{};
+      for (final config in configuredProducts) {
+        for (final candidate in response.productDetails) {
+          if (candidate.id != config.productId) continue;
+          if (platform == 'android' && config.productType == 'subscription') {
+            if (candidate is! GooglePlayProductDetails) continue;
+            final index = candidate.subscriptionIndex;
+            final offers = candidate.productDetails.subscriptionOfferDetails;
+            if (index == null || offers == null || index >= offers.length) {
+              continue;
+            }
+            if (offers[index].basePlanId != config.basePlanId) continue;
+          }
+          matchedProducts[config.lookupKey] = candidate;
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _storeAvailable = matchedProducts.isNotEmpty;
+        _storeProductConfig
+          ..clear()
+          ..addEntries(
+            configuredProducts.map(
+              (product) => MapEntry(product.lookupKey, product),
+            ),
+          );
+        _storeProducts
+          ..clear()
+          ..addAll(matchedProducts);
+      });
+    } catch (error) {
+      debugPrint('Could not load store products: $error');
+      if (mounted) setState(() => _storeAvailable = false);
+    }
+  }
+
+  Future<void> _refreshCurrentPlan() async {
+    try {
+      final response = await _membershipApi.fetchMySubscription();
+      final subscription = response['subscription'] is Map
+          ? Map<String, dynamic>.from(response['subscription'] as Map)
+          : null;
+      final plan = response['plan'] is Map
+          ? Map<String, dynamic>.from(response['plan'] as Map)
+          : null;
+      final name = (subscription?['plan_name'] ?? plan?['plan_name'] ?? 'Free')
+          .toString();
+      final displayName = name.toLowerCase().contains('till nikah')
+          ? '10-Year Access'
+          : name.toLowerCase() == 'free'
+          ? 'Free Membership'
+          : name;
+      if (!mounted) return;
+      setState(() {
+        _currentPlanName = displayName;
+        _currentPlanExpiry = subscription?['expiry_date']?.toString();
+      });
+    } catch (error) {
+      debugPrint('Could not load current membership plan: $error');
+    }
+  }
+
+  MembershipStoreProduct? _productConfigFor(MembershipPlan plan) {
+    final period = plan.isOneTime ? 'lifetime' : billingMode;
+    return _storeProductConfig.values
+        .cast<MembershipStoreProduct?>()
+        .firstWhere(
+          (config) =>
+              config?.planKey == plan.id &&
+              config?.billingPeriod == period &&
+              _storeProducts.containsKey(config?.lookupKey),
+          orElse: () => null,
+        );
+  }
+
+  ProductDetails? _productFor(MembershipPlan plan) {
+    final config = _productConfigFor(plan);
+    return config == null ? null : _storeProducts[config.lookupKey];
+  }
+
+  Future<void> _startPurchase(MembershipPlan plan) async {
+    if (_purchasePending) {
+      return;
+    }
+    if (plan.id == 'free') {
+      _showMessage('The free plan does not require a store purchase.');
+      return;
+    }
+    final product = _productFor(plan);
+    final config = _productConfigFor(plan);
+    if (_storePlatform == null || !_storeAvailable || product == null) {
+      _showMessage('This plan is not available in the current store.');
+      return;
+    }
+    try {
+      PurchaseParam purchaseParam = PurchaseParam(productDetails: product);
+      if (_storePlatform == 'android') {
+        if (product is! GooglePlayProductDetails) {
+          throw Exception('The Google Play product details are invalid.');
+        }
+        final offerToken = product.offerToken;
+        if (config?.productType == 'subscription' && offerToken == null) {
+          throw Exception('The Google Play subscription offer is unavailable.');
+        }
+        purchaseParam = GooglePlayPurchaseParam(
+          productDetails: product,
+          offerToken: config?.productType == 'subscription' ? offerToken : null,
+        );
+      }
+      final started = await _inAppPurchase.buyNonConsumable(
+        purchaseParam: purchaseParam,
+      );
+      if (!started) {
+        _showMessage('The store could not start this purchase.');
+      }
+    } catch (error) {
+      _showMessage(error.toString());
+    }
+  }
+
+  Future<void> _handlePurchaseUpdates(List<PurchaseDetails> purchases) async {
+    for (final purchase in purchases) {
+      if (purchase.status == PurchaseStatus.pending) {
+        if (mounted) setState(() => _purchasePending = true);
+        continue;
+      }
+      if (purchase.status == PurchaseStatus.canceled) {
+        if (mounted) setState(() => _purchasePending = false);
+        continue;
+      }
+      if (purchase.status == PurchaseStatus.error) {
+        if (mounted) setState(() => _purchasePending = false);
+        _showMessage(purchase.error?.message ?? 'The store purchase failed.');
+        continue;
+      }
+      if (purchase.status != PurchaseStatus.purchased &&
+          purchase.status != PurchaseStatus.restored) {
+        continue;
+      }
+
+      final platform = _storePlatform;
+      final processingKey =
+          '${purchase.productID}:${purchase.purchaseID ?? purchase.transactionDate ?? ''}';
+      if (platform == null || !_processingPurchases.add(processingKey)) {
+        continue;
+      }
+      if (mounted) setState(() => _purchasePending = true);
+
+      try {
+        final payload = <String, String>{'productId': purchase.productID};
+        if (platform == 'ios') {
+          final transactionId = purchase.purchaseID;
+          if (transactionId == null || transactionId.isEmpty) {
+            throw Exception('The App Store transaction ID is missing.');
+          }
+          payload['transactionId'] = transactionId;
+        } else {
+          final token = purchase.verificationData.serverVerificationData;
+          if (token.isEmpty) {
+            throw Exception('The Play purchase token is missing.');
+          }
+          payload['purchaseToken'] = token;
+        }
+
+        await _membershipApi.verifyPurchase(platform, payload);
+        await _refreshCurrentPlan();
+        if (purchase.pendingCompletePurchase) {
+          await _inAppPurchase.completePurchase(purchase);
+        }
+        _showMessage('Your membership is active.');
+      } catch (error) {
+        _showMessage(error.toString());
+      } finally {
+        _processingPurchases.remove(processingKey);
+        if (mounted) setState(() => _purchasePending = false);
+      }
+    }
+  }
+
+  Future<void> _restorePurchases() async {
+    if (_storePlatform == null || !_storeAvailable) {
+      _showMessage('Purchases are unavailable on this device.');
+      return;
+    }
+    try {
+      await _inAppPurchase.restorePurchases();
+    } catch (error) {
+      _showMessage(error.toString());
+    }
+  }
+
+  Future<void> _openPolicy(String url) async {
+    final opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened) _showMessage('Could not open the policy page.');
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -141,8 +411,6 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                   const SizedBox(height: 14),
                   _buildBillingToggle(isDark),
                   const SizedBox(height: 14),
-                  _buildDiscountBanner(isDark),
-                  const SizedBox(height: 14),
                   _buildCurrentPlanCard(isDark),
                   const SizedBox(height: 16),
                   Text(
@@ -154,19 +422,28 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ...plans.map((plan) => Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: _PlanCard(
-                          plan: plan,
-                          isDark: isDark,
-                          billingMode: billingMode,
-                          isSelected: selectedPlanId == plan.id,
-                          onTap: () {
-                            setState(() => selectedPlanId = plan.id);
-                            _openRazorpayMock(context, plan);
-                          },
-                        ),
-                      )),
+                  ...plans.map(
+                    (plan) => Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _PlanCard(
+                        plan: plan,
+                        isDark: isDark,
+                        billingMode: billingMode,
+                        isSelected: selectedPlanId == plan.id,
+                        storePrice: plan.id == 'free'
+                            ? 'Free'
+                            : _productFor(plan)?.price,
+                        isAvailable:
+                            plan.id == 'free' || _productFor(plan) != null,
+                        onTap: () {
+                          setState(() => selectedPlanId = plan.id);
+                          _startPurchase(plan);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  _buildPurchaseDisclosure(isDark),
                 ],
               ),
             ),
@@ -176,6 +453,20 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                 isDark: isDark,
                 currentIndex: selectedBottomIndex,
                 onTap: (index) {
+                  if (index == 3) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const MessagingPage()),
+                    );
+                    return;
+                  }
+                  if (index == 4) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const NotificationsPage(),
+                      ),
+                    );
+                    return;
+                  }
                   setState(() => selectedBottomIndex = index);
                 },
               ),
@@ -218,12 +509,15 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
             color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.08) : kCardBorder,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : kCardBorder,
             ),
           ),
-          child: Icon(
-            Icons.receipt_long_outlined,
-            color: isDark ? Colors.white : kTextDark,
+          child: IconButton(
+            tooltip: 'Restore purchases',
+            onPressed: _restorePurchases,
+            icon: Icon(Icons.restore, color: isDark ? Colors.white : kTextDark),
           ),
         ),
       ],
@@ -249,7 +543,9 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
-                  color: billingMode == 'monthly' ? kPrimary : Colors.transparent,
+                  color: billingMode == 'monthly'
+                      ? kPrimary
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Center(
@@ -273,7 +569,9 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
-                  color: billingMode == 'yearly' ? kPrimary : Colors.transparent,
+                  color: billingMode == 'yearly'
+                      ? kPrimary
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Center(
@@ -290,74 +588,43 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
               ),
             ),
           ),
-          Container(
-            margin: const EdgeInsets.only(left: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: const Color(0xffECFDF5),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: const Text(
-              'Save 20%',
-              style: TextStyle(
-                color: Color(0xff047857),
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildDiscountBanner(bool isDark) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xffE91E63), Color(0xffF43F7E)],
+  Widget _buildPurchaseDisclosure(bool isDark) {
+    final textColor = isDark ? Colors.white70 : kTextMuted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Subscriptions renew automatically unless canceled at least 24 hours before the current period ends. Payment is charged to your store account at confirmation. Manage or cancel in your Apple Account or Google Play subscription settings. 10-Year Access is a one-time purchase providing access for 10 years and does not renew.',
+          style: TextStyle(color: textColor, fontSize: 12, height: 1.5),
         ),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(16),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 4,
+          runSpacing: 0,
+          children: [
+            TextButton(
+              onPressed: () =>
+                  _openPolicy('https://truenikaah.com/terms-of-service/'),
+              child: const Text('Terms of Use'),
             ),
-            child: const Icon(Icons.local_offer_outlined, color: Colors.white),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Limited time offer',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 16,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Auto discounts will be applied at checkout.',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
+            TextButton(
+              onPressed: () =>
+                  _openPolicy('https://truenikaah.com/privacy-policy/'),
+              child: const Text('Privacy Policy'),
             ),
-          ),
-        ],
-      ),
+            TextButton(
+              onPressed: () =>
+                  _openPolicy('https://truenikaah.com/refund-policy/'),
+              child: const Text('Refund Policy'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -381,7 +648,10 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
               color: const Color(0xffECFDF5),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Icon(Icons.verified_user_outlined, color: Color(0xff047857)),
+            child: const Icon(
+              Icons.verified_user_outlined,
+              color: Color(0xff047857),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -389,7 +659,7 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Current plan: Free Membership',
+                  'Current plan: $_currentPlanName',
                   style: TextStyle(
                     color: isDark ? Colors.white : kTextDark,
                     fontWeight: FontWeight.w900,
@@ -398,7 +668,9 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Upgrade anytime to unlock premium features',
+                  _currentPlanExpiry == null
+                      ? 'Your current membership'
+                      : 'Active until $_currentPlanExpiry',
                   style: TextStyle(
                     color: isDark ? Colors.white70 : kTextMuted,
                     fontSize: 13,
@@ -411,131 +683,6 @@ class _MembershipPlansPageState extends State<MembershipPlansPage> {
       ),
     );
   }
-
-  void _openRazorpayMock(BuildContext context, MembershipPlan plan) {
-    final price = _getPlanPrice(plan);
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.55,
-          minChildSize: 0.42,
-          maxChildSize: 0.9,
-          builder: (context, scrollController) {
-            return Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: ListView(
-                controller: scrollController,
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 48,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Razorpay Checkout',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'This is the placeholder payment flow. Later you can connect the backend order/subscription here.',
-                    style: TextStyle(color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 20),
-                  _paymentRow('Plan', plan.name),
-                  _paymentRow('Billing', billingMode == 'monthly' ? 'Monthly' : 'Yearly'),
-                  _paymentRow('Amount', '₹${_format(price)}'),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xffFDF2F8),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xffF9A8D4)),
-                    ),
-                    child: const Text(
-                      'Tap continue to simulate Razorpay start. Replace this with real Razorpay order creation later.',
-                      style: TextStyle(
-                        color: Color(0xff9D174D),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Starting Razorpay for ${plan.name}...')),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kPrimary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: const Text(
-                        'Proceed to Payment',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _paymentRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w900),
-          ),
-        ],
-      ),
-    );
-  }
-
-  int _getPlanPrice(MembershipPlan plan) {
-    if (plan.isOneTime) return plan.oneTimePrice ?? 0;
-    if (billingMode == 'yearly') return plan.yearlyPrice ?? 0;
-    return plan.monthlyPrice ?? 0;
-  }
-
-  String _format(int value) => value.toString().replaceAllMapped(
-        RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]},',
-      );
 }
 
 class _PlanCard extends StatelessWidget {
@@ -543,6 +690,8 @@ class _PlanCard extends StatelessWidget {
   final bool isDark;
   final String billingMode;
   final bool isSelected;
+  final String? storePrice;
+  final bool isAvailable;
   final VoidCallback onTap;
 
   const _PlanCard({
@@ -550,22 +699,24 @@ class _PlanCard extends StatelessWidget {
     required this.isDark,
     required this.billingMode,
     required this.isSelected,
+    required this.storePrice,
+    required this.isAvailable,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final price = plan.isOneTime
-        ? (plan.oneTimePrice ?? 0)
-        : billingMode == 'yearly'
-            ? (plan.yearlyPrice ?? 0)
-            : (plan.monthlyPrice ?? 0);
+    final price = storePrice ?? 'Unavailable';
 
-    final subtitle = plan.isOneTime
-        ? 'One-time'
+    final subtitle = plan.id == 'free'
+        ? 'No charge'
+        : !isAvailable
+        ? 'Not available in store'
+        : plan.isOneTime
+        ? 'One-time; 10 years'
         : billingMode == 'yearly'
-            ? 'Per year'
-            : 'Per month';
+        ? 'Per year'
+        : 'Per month';
 
     return InkWell(
       onTap: onTap,
@@ -622,7 +773,10 @@ class _PlanCard extends StatelessWidget {
                 ),
                 if (plan.isPopular)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xffFCE7F3),
                       borderRadius: BorderRadius.circular(999),
@@ -643,9 +797,9 @@ class _PlanCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  price == 0 ? 'Free' : '₹${_format(price)}',
+                  price,
                   style: TextStyle(
-                    fontSize: 28,
+                    fontSize: isAvailable ? 24 : 16,
                     fontWeight: FontWeight.w900,
                     color: isDark ? Colors.white : kTextDark,
                   ),
@@ -664,13 +818,19 @@ class _PlanCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            ...plan.features.take(4).map(
+            ...plan.features
+                .take(4)
+                .map(
                   (feature) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.check_circle, size: 18, color: Color(0xff10B981)),
+                        const Icon(
+                          Icons.check_circle,
+                          size: 18,
+                          color: Color(0xff10B981),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -702,11 +862,6 @@ class _PlanCard extends StatelessWidget {
       ),
     );
   }
-
-  String _format(int value) => value.toString().replaceAllMapped(
-        RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]},',
-      );
 }
 
 class _BottomNavBar extends StatelessWidget {
@@ -768,16 +923,24 @@ class _BottomNavBar extends StatelessWidget {
                         width: selected ? 54 : 44,
                         height: selected ? 54 : 44,
                         decoration: BoxDecoration(
-                          color: selected ? kPrimary.withValues(alpha: 0.12) : Colors.transparent,
+                          color: selected
+                              ? kPrimary.withValues(alpha: 0.12)
+                              : Colors.transparent,
                           borderRadius: BorderRadius.circular(18),
-                          border: selected ? Border.all(color: kPrimary.withValues(alpha: 0.20)) : null,
+                          border: selected
+                              ? Border.all(
+                                  color: kPrimary.withValues(alpha: 0.20),
+                                )
+                              : null,
                         ),
                         child: Icon(
                           item.icon,
                           size: selected ? 27 : 24,
                           color: selected
                               ? kPrimary
-                              : (isDark ? Colors.white60 : const Color(0xff667085)),
+                              : (isDark
+                                    ? Colors.white60
+                                    : const Color(0xff667085)),
                         ),
                       ),
                       if (item.badge != null)

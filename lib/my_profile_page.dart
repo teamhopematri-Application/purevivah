@@ -17,8 +17,13 @@ class _MyProfilePageState extends State<MyProfilePage> {
   int selectedTab = 0;
 
   String _displayName() {
-    final first = (widget.profile['firstName'] ?? widget.profile['f_name'] ?? '').toString().trim();
-    final last = (widget.profile['lastName'] ?? widget.profile['l_name'] ?? '').toString().trim();
+    final first =
+        (widget.profile['firstName'] ?? widget.profile['f_name'] ?? '')
+            .toString()
+            .trim();
+    final last = (widget.profile['lastName'] ?? widget.profile['l_name'] ?? '')
+        .toString()
+        .trim();
     final name = ('$first $last').trim();
     if (name.isNotEmpty) return name;
     final email = (widget.profile['email'] ?? '').toString().trim();
@@ -27,20 +32,31 @@ class _MyProfilePageState extends State<MyProfilePage> {
   }
 
   String? _photoUrl() {
-    final raw = (widget.profile['photo1'] ?? widget.profile['photo_url'] ?? '').toString().trim();
+    final raw = (widget.profile['photo1'] ?? widget.profile['photo_url'] ?? '')
+        .toString()
+        .trim();
     return raw.isEmpty ? null : raw;
   }
 
-  String _matriId() => (widget.profile['matriId'] ?? widget.profile['matri_id'] ?? '—').toString();
+  String _matriId() =>
+      (widget.profile['matriId'] ?? widget.profile['matri_id'] ?? '—')
+          .toString();
   String _gender() => (widget.profile['gender'] ?? '—').toString();
   String _age() => (widget.profile['age'] ?? '—').toString();
   String _religion() => (widget.profile['religion'] ?? '—').toString();
-  String _occupation() => (widget.profile['occupation'] ?? widget.profile['profession'] ?? '—').toString();
+  String _occupation() =>
+      (widget.profile['occupation'] ?? widget.profile['profession'] ?? '—')
+          .toString();
   String _location() {
-    final parts = [widget.profile['city'], widget.profile['state'], widget.profile['country']]
-        .where((e) => e != null && e.toString().trim().isNotEmpty)
-        .map((e) => e.toString().trim())
-        .toList();
+    final parts =
+        [
+              widget.profile['city'],
+              widget.profile['state'],
+              widget.profile['country'],
+            ]
+            .where((e) => e != null && e.toString().trim().isNotEmpty)
+            .map((e) => e.toString().trim())
+            .toList();
     return parts.isEmpty ? 'Location not available' : parts.join(', ');
   }
 
@@ -53,9 +69,15 @@ class _MyProfilePageState extends State<MyProfilePage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final background = isDark ? const Color(0xff0F172A) : const Color(0xffFFF8FB);
-    final surface = isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white;
-    final border = isDark ? Colors.white.withValues(alpha: 0.08) : kMyProfileCardBorder;
+    final background = isDark
+        ? const Color(0xff0F172A)
+        : const Color(0xffFFF8FB);
+    final surface = isDark
+        ? Colors.white.withValues(alpha: 0.05)
+        : Colors.white;
+    final border = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : kMyProfileCardBorder;
     final textPrimary = isDark ? Colors.white : const Color(0xff111827);
     final textSecondary = isDark ? Colors.white70 : const Color(0xff6B7280);
     final name = _displayName();
@@ -77,7 +99,10 @@ class _MyProfilePageState extends State<MyProfilePage> {
       _VerificationItem(
         level: 2,
         title: 'Profile Details Verified',
-        details: ['Basic profile details checked', 'Identity/profile fields reviewed'],
+        details: [
+          'Basic profile details checked',
+          'Identity/profile fields reviewed',
+        ],
         verified: false,
       ),
       _VerificationItem(
@@ -117,15 +142,25 @@ class _MyProfilePageState extends State<MyProfilePage> {
         ),
         title: Text(
           'My Profile',
-          style: TextStyle(color: textPrimary, fontWeight: FontWeight.w900, letterSpacing: -0.2),
+          style: TextStyle(
+            color: textPrimary,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.2,
+          ),
         ),
         actions: [
           TextButton.icon(
             onPressed: () => setState(() => isEditing = !isEditing),
-            icon: Icon(isEditing ? Icons.check_rounded : Icons.edit_outlined, color: kMyProfilePrimary),
+            icon: Icon(
+              isEditing ? Icons.check_rounded : Icons.edit_outlined,
+              color: kMyProfilePrimary,
+            ),
             label: Text(
               isEditing ? 'Done' : 'Edit',
-              style: const TextStyle(color: kMyProfilePrimary, fontWeight: FontWeight.w800),
+              style: const TextStyle(
+                color: kMyProfilePrimary,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -177,7 +212,8 @@ class _MyProfilePageState extends State<MyProfilePage> {
                 const SizedBox(height: 18),
                 _SectionCard(
                   title: 'Verification Level',
-                  subtitle: 'Level 1 is verified. The remaining steps show verify buttons.',
+                  subtitle:
+                      'Level 1 is verified. The remaining steps show verify buttons.',
                   surface: surface,
                   border: border,
                   textPrimary: textPrimary,
@@ -189,8 +225,12 @@ class _MyProfilePageState extends State<MyProfilePage> {
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 10,
-                          backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffE5E7EB),
-                          valueColor: const AlwaysStoppedAnimation<Color>(kMyProfilePrimary),
+                          backgroundColor: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xffE5E7EB),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            kMyProfilePrimary,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -215,17 +255,22 @@ class _MyProfilePageState extends State<MyProfilePage> {
                 const SizedBox(height: 18),
                 _SectionCard(
                   title: 'Photo Uploads',
-                  subtitle: 'Restore photo slots and keep the main profile image visible.',
+                  subtitle:
+                      'Restore photo slots and keep the main profile image visible.',
                   surface: surface,
                   border: border,
                   textPrimary: textPrimary,
                   textSecondary: textSecondary,
-                  child: _GalleryGrid(isDark: isDark, primary: kMyProfilePrimary),
+                  child: _GalleryGrid(
+                    isDark: isDark,
+                    primary: kMyProfilePrimary,
+                  ),
                 ),
                 const SizedBox(height: 18),
                 _SectionCard(
                   title: 'Profile Tabs',
-                  subtitle: 'Switch between profile areas without losing context.',
+                  subtitle:
+                      'Switch between profile areas without losing context.',
                   surface: surface,
                   border: border,
                   textPrimary: textPrimary,
@@ -235,7 +280,8 @@ class _MyProfilePageState extends State<MyProfilePage> {
                       _TabBarRow(
                         isDark: isDark,
                         selectedTab: selectedTab,
-                        onTabChanged: (index) => setState(() => selectedTab = index),
+                        onTabChanged: (index) =>
+                            setState(() => selectedTab = index),
                       ),
                       const SizedBox(height: 16),
                       _TabContent(
@@ -252,17 +298,34 @@ class _MyProfilePageState extends State<MyProfilePage> {
                 const SizedBox(height: 18),
                 _SectionCard(
                   title: 'Visibility Settings',
-                  subtitle: 'Keep the existing privacy and dowry controls available.',
+                  subtitle:
+                      'Keep the existing privacy and dowry controls available.',
                   surface: surface,
                   border: border,
                   textPrimary: textPrimary,
                   textSecondary: textSecondary,
                   child: Column(
                     children: [
-                      _ToggleRow(label: 'Show email', value: _isTrue(widget.profile['showEmail'])),
-                      _ToggleRow(label: 'Show contact', value: _isTrue(widget.profile['showContact'])),
-                      _ToggleRow(label: 'Dowry pledge', value: (widget.profile['dowry'] ?? '').toString().toLowerCase() == 'pledged'),
-                      _ToggleRow(label: 'Managed by broker', value: _isTrue(widget.profile['managedByBroker'])),
+                      _ToggleRow(
+                        label: 'Show email',
+                        value: _isTrue(widget.profile['showEmail']),
+                      ),
+                      _ToggleRow(
+                        label: 'Show contact',
+                        value: _isTrue(widget.profile['showContact']),
+                      ),
+                      _ToggleRow(
+                        label: 'Dowry pledge',
+                        value:
+                            (widget.profile['dowry'] ?? '')
+                                .toString()
+                                .toLowerCase() ==
+                            'pledged',
+                      ),
+                      _ToggleRow(
+                        label: 'Managed by broker',
+                        value: _isTrue(widget.profile['managedByBroker']),
+                      ),
                     ],
                   ),
                 ),
@@ -347,7 +410,10 @@ class _HeroProfileCard extends StatelessWidget {
                             )
                           : null,
                       image: photoUrl != null
-                          ? DecorationImage(fit: BoxFit.cover, image: NetworkImage(photoUrl!))
+                          ? DecorationImage(
+                              fit: BoxFit.cover,
+                              image: NetworkImage(photoUrl!),
+                            )
                           : null,
                     ),
                     child: photoUrl == null
@@ -355,7 +421,7 @@ class _HeroProfileCard extends StatelessWidget {
                             child: Text(
                               initials.isEmpty ? 'M' : initials,
                               style: const TextStyle(
-                                        color: kMyProfilePrimary,
+                                color: kMyProfilePrimary,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w900,
                               ),
@@ -372,9 +438,15 @@ class _HeroProfileCard extends StatelessWidget {
                       decoration: const BoxDecoration(
                         color: Color(0xff10B981),
                         shape: BoxShape.circle,
-                        border: Border.fromBorderSide(BorderSide(color: Colors.white, width: 2)),
+                        border: Border.fromBorderSide(
+                          BorderSide(color: Colors.white, width: 2),
+                        ),
                       ),
-                      child: const Icon(Icons.check, size: 13, color: Colors.white),
+                      child: const Icon(
+                        Icons.check,
+                        size: 13,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -384,17 +456,42 @@ class _HeroProfileCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: TextStyle(color: textPrimary, fontSize: 24, fontWeight: FontWeight.w900)),
+                    Text(
+                      name,
+                      style: TextStyle(
+                        color: textPrimary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text(matriId, style: TextStyle(color: textSecondary, fontWeight: FontWeight.w700)),
+                    Text(
+                      matriId,
+                      style: TextStyle(
+                        color: textSecondary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _HeroChip(text: gender, bg: const Color(0xffEEF2FF), fg: const Color(0xff4F46E5)),
-                        _HeroChip(text: 'Age $age', bg: const Color(0xffFCE7F3), fg: const Color(0xffBE185D)),
-                        _HeroChip(text: religion, bg: const Color(0xffE0F2FE), fg: const Color(0xff0369A1)),
+                        _HeroChip(
+                          text: gender,
+                          bg: const Color(0xffEEF2FF),
+                          fg: const Color(0xff4F46E5),
+                        ),
+                        _HeroChip(
+                          text: 'Age $age',
+                          bg: const Color(0xffFCE7F3),
+                          fg: const Color(0xffBE185D),
+                        ),
+                        _HeroChip(
+                          text: religion,
+                          bg: const Color(0xffE0F2FE),
+                          fg: const Color(0xff0369A1),
+                        ),
                       ],
                     ),
                   ],
@@ -407,7 +504,9 @@ class _HeroProfileCard extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xffFCFCFD),
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : const Color(0xffFCFCFD),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: border),
             ),
@@ -417,15 +516,25 @@ class _HeroProfileCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Profile completion', style: TextStyle(color: textSecondary, fontWeight: FontWeight.w700)),
+                      Text(
+                        'Profile completion',
+                        style: TextStyle(
+                          color: textSecondary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(999),
                         child: LinearProgressIndicator(
                           value: 0.92,
                           minHeight: 10,
-                          backgroundColor: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffE5E7EB),
-                          valueColor: const AlwaysStoppedAnimation<Color>(kMyProfilePrimary),
+                          backgroundColor: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xffE5E7EB),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            kMyProfilePrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -433,14 +542,21 @@ class _HeroProfileCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 14),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xffFCE7F3),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     isEditing ? 'Editing' : 'View mode',
-                    style: const TextStyle(color: kMyProfilePrimary, fontWeight: FontWeight.w800, fontSize: 12),
+                    style: const TextStyle(
+                      color: kMyProfilePrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ],
@@ -483,7 +599,14 @@ class _SectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: TextStyle(color: textPrimary, fontSize: 18, fontWeight: FontWeight.w900)),
+          Text(
+            title,
+            style: TextStyle(
+              color: textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
           const SizedBox(height: 6),
           Text(subtitle, style: TextStyle(color: textSecondary, height: 1.45)),
           const SizedBox(height: 16),
@@ -511,8 +634,26 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 124, child: Text(label, style: TextStyle(color: textSecondary, fontWeight: FontWeight.w700))),
-          Expanded(child: Text(value, style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, height: 1.35))),
+          SizedBox(
+            width: 124,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                color: textPrimary,
+                fontWeight: FontWeight.w700,
+                height: 1.35,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -538,12 +679,20 @@ class _VerificationTile extends StatelessWidget {
   final bool isDark;
   final Color accent;
 
-  const _VerificationTile({required this.item, required this.isDark, required this.accent});
+  const _VerificationTile({
+    required this.item,
+    required this.isDark,
+    required this.accent,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final surfaceMuted = isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xffFCFCFD);
-    final border = isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffECE9F3);
+    final surfaceMuted = isDark
+        ? Colors.white.withValues(alpha: 0.03)
+        : const Color(0xffFCFCFD);
+    final border = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xffECE9F3);
     final textPrimary = isDark ? Colors.white : const Color(0xff111827);
     final textSecondary = isDark ? Colors.white70 : const Color(0xff6B7280);
 
@@ -561,11 +710,15 @@ class _VerificationTile extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: item.verified ? const Color(0xffDCFCE7) : const Color(0xffFCE7F3),
+              color: item.verified
+                  ? const Color(0xffDCFCE7)
+                  : const Color(0xffFCE7F3),
               shape: BoxShape.circle,
             ),
             child: Icon(
-              item.verified ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+              item.verified
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked,
               color: item.verified ? const Color(0xff16A34A) : accent,
               size: 20,
             ),
@@ -575,35 +728,56 @@ class _VerificationTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Level ${item.level}: ${item.title}', style: TextStyle(color: textPrimary, fontWeight: FontWeight.w900)),
+                Text(
+                  'Level ${item.level}: ${item.title}',
+                  style: TextStyle(
+                    color: textPrimary,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                ...item.details.map((detail) => Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.check, size: 14, color: textSecondary),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(detail, style: TextStyle(color: textSecondary, height: 1.35)),
+                ...item.details.map(
+                  (detail) => Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.check, size: 14, color: textSecondary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            detail,
+                            style: TextStyle(
+                              color: textSecondary,
+                              height: 1.35,
+                            ),
                           ),
-                        ],
-                      ),
-                    )),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
           const SizedBox(width: 10),
           item.verified
               ? Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xffDCFCE7),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: const Text(
                     'Verified',
-                    style: TextStyle(color: Color(0xff166534), fontWeight: FontWeight.w800, fontSize: 12),
+                    style: TextStyle(
+                      color: Color(0xff166534),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
                   ),
                 )
               : ElevatedButton(
@@ -611,8 +785,13 @@ class _VerificationTile extends StatelessWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accent,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                   child: const Text('Verify'),
                 ),
@@ -633,9 +812,15 @@ class _GalleryGrid extends StatelessWidget {
     Widget addCard() {
       return Container(
         decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.06) : const Color(0xffF3EAF5),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : const Color(0xffF3EAF5),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffECE9F3)),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xffECE9F3),
+          ),
         ),
         child: Center(
           child: CircleAvatar(
@@ -678,20 +863,35 @@ class _MainPhotoCard extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: primary, width: 1.5),
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xffF3EAF5),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : const Color(0xffF3EAF5),
       ),
       child: Stack(
         children: [
           const Positioned.fill(
-            child: Icon(Icons.photo_camera_back_outlined, color: Colors.black26, size: 34),
+            child: Icon(
+              Icons.photo_camera_back_outlined,
+              color: Colors.black26,
+              size: 34,
+            ),
           ),
           Positioned(
             left: 8,
             bottom: 8,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(999)),
-              child: const Text('Main', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              decoration: BoxDecoration(
+                color: primary,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Text(
+                'Main',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
           const Positioned(
@@ -714,7 +914,11 @@ class _TabBarRow extends StatelessWidget {
   final int selectedTab;
   final ValueChanged<int> onTabChanged;
 
-  const _TabBarRow({required this.isDark, required this.selectedTab, required this.onTabChanged});
+  const _TabBarRow({
+    required this.isDark,
+    required this.selectedTab,
+    required this.onTabChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -730,11 +934,21 @@ class _TabBarRow extends StatelessWidget {
           onSelected: (_) => onTabChanged(index),
           selectedColor: const Color(0xffFCE7F3),
           labelStyle: TextStyle(
-            color: active ? kMyProfilePrimary : (isDark ? Colors.white70 : const Color(0xff6B7280)),
+            color: active
+                ? kMyProfilePrimary
+                : (isDark ? Colors.white70 : const Color(0xff6B7280)),
             fontWeight: FontWeight.w800,
           ),
-          side: BorderSide(color: active ? kMyProfilePrimary : (isDark ? Colors.white.withValues(alpha: 0.08) : kMyProfileCardBorder)),
-          backgroundColor: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
+          side: BorderSide(
+            color: active
+                ? kMyProfilePrimary
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : kMyProfileCardBorder),
+          ),
+          backgroundColor: isDark
+              ? Colors.white.withValues(alpha: 0.03)
+              : Colors.white,
         );
       }),
     );
@@ -764,32 +978,98 @@ class _TabContent extends StatelessWidget {
       case 0:
         return Column(
           children: [
-            _EditableField(label: 'Education', value: 'Bachelor', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'Profession', value: 'Consultant', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'Marital Status', value: 'Never Married', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'Height', value: '5\'8"', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
+            _EditableField(
+              label: 'Education',
+              value: 'Bachelor',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'Profession',
+              value: 'Consultant',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'Marital Status',
+              value: 'Never Married',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'Height',
+              value: '5\'8"',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
           ],
         );
       case 1:
         return Column(
           children: [
-            _EditableField(label: 'About', value: 'A concise profile bio can be shown here.', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'Interests', value: 'Faith, family, travel, reading', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
+            _EditableField(
+              label: 'About',
+              value: 'A concise profile bio can be shown here.',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'Interests',
+              value: 'Faith, family, travel, reading',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
           ],
         );
       case 2:
         return Column(
           children: [
-            _EditableField(label: 'Country', value: 'Pakistan', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'State', value: 'Punjab', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'City', value: 'Lahore', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
+            _EditableField(
+              label: 'Country',
+              value: 'Pakistan',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'State',
+              value: 'Punjab',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'City',
+              value: 'Lahore',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
           ],
         );
       default:
         return Column(
           children: [
-            _EditableField(label: 'Guardian', value: 'Available', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
-            _EditableField(label: 'Visibility', value: 'Members only', isEditing: isEditing, textPrimary: textPrimary, textSecondary: textSecondary),
+            _EditableField(
+              label: 'Guardian',
+              value: 'Available',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            _EditableField(
+              label: 'Visibility',
+              value: 'Members only',
+              isEditing: isEditing,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
           ],
         );
     }
@@ -817,7 +1097,16 @@ class _EditableField extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          SizedBox(width: 110, child: Text(label, style: TextStyle(color: textSecondary, fontWeight: FontWeight.w700))),
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
           Expanded(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -828,7 +1117,10 @@ class _EditableField extends StatelessWidget {
               ),
               child: Text(
                 value,
-                style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -854,7 +1146,12 @@ class _ToggleRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700))),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700),
+            ),
+          ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
@@ -887,8 +1184,14 @@ class _HeroChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(text, style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 12)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 12),
+      ),
     );
   }
 }
@@ -905,9 +1208,17 @@ class _BottomNavBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xff111827) : Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : kMyProfileCardBorder),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : kMyProfileCardBorder,
+        ),
         boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, 8)),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
         ],
       ),
       child: Row(

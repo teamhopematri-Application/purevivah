@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'app_config.dart';
 import 'auth_service.dart';
 import 'community_page.dart';
+import 'messaging_page.dart';
+import 'notifications_page.dart';
 import 'widgets/bottom_nav_bar.dart';
 
 const Color kForumPrimary = Color(0xffE91E63);
@@ -34,6 +38,7 @@ class _ForumPageState extends State<ForumPage> {
   bool _creatingThread = false;
   bool _showFilters = false;
   bool _notMember = false;
+  bool _joinPending = false;
 
   String _error = '';
   String _joinError = '';
@@ -46,6 +51,7 @@ class _ForumPageState extends State<ForumPage> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _contentController = TextEditingController();
+  final TextEditingController _commentController = TextEditingController();
   final TextEditingController _minScoreController = TextEditingController(
     text: '0',
   );
@@ -54,6 +60,7 @@ class _ForumPageState extends State<ForumPage> {
   );
   final TextEditingController _reportDetailsController =
       TextEditingController();
+  XFile? _threadImage;
 
   String _sort = 'newest';
   String _imageFilter = 'all';
@@ -65,8 +72,8 @@ class _ForumPageState extends State<ForumPage> {
   final Map<int, bool> _commentsOpen = {};
   final Map<int, bool> _commentsLoading = {};
   final Map<int, String> _commentsError = {};
+  final Map<int, String> _commentPostError = {};
   final Map<int, List<Map<String, dynamic>>> _comments = {};
-  final Map<int, String> _commentDrafts = {};
   final Map<int, int?> _replyTargets = {};
   final Map<int, bool> _reportOpen = {};
   final Map<int, bool> _reportSubmitting = {};
@@ -87,6 +94,7 @@ class _ForumPageState extends State<ForumPage> {
     _searchController.dispose();
     _titleController.dispose();
     _contentController.dispose();
+    _commentController.dispose();
     _minScoreController.dispose();
     _minRepliesController.dispose();
     _reportDetailsController.dispose();
@@ -110,7 +118,17 @@ class _ForumPageState extends State<ForumPage> {
   }
 
   String _threadUrl(int threadId) {
-    return '${AppConfig.apiBaseUrl}/forum?thread=$threadId';
+    final apiUri = Uri.parse(AppConfig.apiBaseUrl);
+    final siteHost = apiUri.host.startsWith('api.')
+        ? apiUri.host.substring(4)
+        : apiUri.host;
+    return apiUri
+        .replace(
+          host: siteHost,
+          path: '/forum',
+          queryParameters: {'thread': threadId.toString()},
+        )
+        .toString();
   }
 
   String _fmtDate(String raw) {
@@ -271,6 +289,15 @@ class _ForumPageState extends State<ForumPage> {
       );
       final body = jsonDecode(res.body) as Map<String, dynamic>?;
       if (res.statusCode == 200 && body?['success'] == true) {
+        if (body?['status']?.toString() == 'pending') {
+          setState(() {
+            _joinPending = true;
+            _notMember = true;
+            _joinError = 'Join request submitted. Waiting for approval.';
+          });
+          return;
+        }
+        setState(() => _joinPending = false);
         await _loadThreads();
       } else {
         setState(
@@ -308,6 +335,16 @@ class _ForumPageState extends State<ForumPage> {
       request.fields['community_id'] = selected['id'].toString();
       request.fields['title'] = title;
       request.fields['content'] = content;
+      final image = _threadImage;
+      if (image != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            await image.readAsBytes(),
+            filename: image.name,
+          ),
+        );
+      }
 
       final response = await request.send();
       final text = await response.stream.bytesToString();
@@ -316,6 +353,7 @@ class _ForumPageState extends State<ForumPage> {
       if (response.statusCode == 200 && body?['success'] == true) {
         _titleController.clear();
         _contentController.clear();
+        _threadImage = null;
         if (mounted) {
           Navigator.of(context).maybePop();
         }
@@ -330,6 +368,23 @@ class _ForumPageState extends State<ForumPage> {
       setState(() => _postError = 'Failed to create post');
     } finally {
       if (mounted) setState(() => _creatingThread = false);
+    }
+  }
+
+  Future<void> _pickThreadImage() async {
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (image == null || !mounted) return;
+      if (await image.length() > 10 * 1024 * 1024) {
+        setState(() => _postError = 'Image must be 10 MB or smaller');
+        return;
+      }
+      setState(() {
+        _threadImage = image;
+        _postError = '';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _postError = 'Unable to select image');
     }
   }
 
@@ -378,12 +433,13 @@ class _ForumPageState extends State<ForumPage> {
   }
 
   Future<void> _postComment(int threadId) async {
-    final draft = (_commentDrafts[threadId] ?? '').trim();
+    final draft = _commentController.text.trim();
     if (draft.isEmpty) return;
     final parentCommentId = _replyTargets[threadId];
+    setState(() => _commentPostError[threadId] = '');
 
     try {
-      await http.post(
+      final response = await http.post(
         Uri.parse(_apiUrl('/api/forum/threads/$threadId/comment')),
         headers: {
           'Content-Type': 'application/json',
@@ -394,13 +450,127 @@ class _ForumPageState extends State<ForumPage> {
           'parent_comment_id': parentCommentId,
         }),
       );
+      final body = jsonDecode(response.body) as Map<String, dynamic>?;
+      if (response.statusCode != 200 || body?['success'] != true) {
+        if (mounted) {
+          setState(
+            () => _commentPostError[threadId] =
+                (body?['message'] ?? 'Failed to send reply').toString(),
+          );
+        }
+        return;
+      }
       setState(() {
-        _commentDrafts[threadId] = '';
+        _commentController.clear();
         _replyTargets[threadId] = null;
       });
       await _loadComments(threadId);
       await _loadThreads();
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _commentPostError[threadId] = 'Failed to send reply');
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _commentTreeFor(int threadId) {
+    final comments = _comments[threadId] ?? const [];
+    final nodes = <int, Map<String, dynamic>>{};
+    for (final comment in comments) {
+      final id = int.tryParse(comment['id']?.toString() ?? '');
+      if (id != null) {
+        nodes[id] = {...comment, '_children': <Map<String, dynamic>>[]};
+      }
+    }
+
+    final roots = <Map<String, dynamic>>[];
+    for (final comment in comments) {
+      final id = int.tryParse(comment['id']?.toString() ?? '');
+      final node = id == null ? null : nodes[id];
+      if (node == null) continue;
+      final parentId =
+          int.tryParse(comment['parent_comment_id']?.toString() ?? '') ?? 0;
+      final parent = nodes[parentId];
+      if (parentId != 0 && parent != null && parentId != id) {
+        (parent['_children'] as List<Map<String, dynamic>>).add(node);
+      } else {
+        roots.add(node);
+      }
+    }
+    return roots;
+  }
+
+  String _commentAuthor(int threadId, int commentId) {
+    for (final comment in _comments[threadId] ?? const []) {
+      if (int.tryParse(comment['id']?.toString() ?? '') == commentId) {
+        return comment['author_name']?.toString() ?? 'member';
+      }
+    }
+    return 'member';
+  }
+
+  Widget _buildCommentNode(
+    Map<String, dynamic> comment,
+    int threadId,
+    int depth,
+    StateSetter setSheetState,
+  ) {
+    final commentId = int.tryParse(comment['id']?.toString() ?? '') ?? 0;
+    final children =
+        comment['_children'] as List<Map<String, dynamic>>? ?? const [];
+    final indent = (depth.clamp(0, 5) * 14).toDouble();
+    return Padding(
+      padding: EdgeInsets.only(left: indent, bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xffFAFAFB),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: kForumCardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    comment['author_name']?.toString() ?? 'Anonymous',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: commentId == 0
+                      ? null
+                      : () => setSheetState(
+                          () => _replyTargets[threadId] = commentId,
+                        ),
+                  icon: const Icon(Icons.reply_rounded, size: 16),
+                  label: const Text('Reply'),
+                ),
+              ],
+            ),
+            Text(comment['comment']?.toString() ?? ''),
+            const SizedBox(height: 6),
+            Text(
+              _fmtDate(comment['created_at']?.toString() ?? ''),
+              style: const TextStyle(fontSize: 11, color: kForumTextMuted),
+            ),
+            if (children.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ...children.map(
+                (child) => _buildCommentNode(
+                  child,
+                  threadId,
+                  depth + 1,
+                  setSheetState,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _submitReport(int threadId) async {
@@ -449,9 +619,25 @@ class _ForumPageState extends State<ForumPage> {
     final title = thread['title']?.toString() ?? 'Forum post';
     final url = _threadUrl(threadId);
     try {
-      await Share.share('$title\n$url');
+      await SharePlus.instance.share(ShareParams(text: '$title\n$url'));
     } catch (_) {
       setState(() => _shareOpen[threadId] = !(_shareOpen[threadId] ?? false));
+    }
+  }
+
+  Future<void> _shareOnWhatsApp(Map<String, dynamic> thread) async {
+    final threadId = int.tryParse(thread['id']?.toString() ?? '') ?? 0;
+    final title = thread['title']?.toString().trim() ?? 'Forum post';
+    final text = '$title\n${_threadUrl(threadId)}';
+    final url = Uri.https('wa.me', '/', {'text': text});
+    try {
+      final launched = await launchUrl(
+        url,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) await SharePlus.instance.share(ShareParams(text: text));
+    } catch (_) {
+      await SharePlus.instance.share(ShareParams(text: text));
     }
   }
 
@@ -835,7 +1021,10 @@ class _ForumPageState extends State<ForumPage> {
                           _selectedCommunity?['id'] == community['id'];
                       return InkWell(
                         onTap: () {
-                          setState(() => _selectedCommunity = community);
+                          setState(() {
+                            _selectedCommunity = community;
+                            _joinPending = false;
+                          });
                           _loadThreads();
                         },
                         borderRadius: BorderRadius.circular(22),
@@ -933,6 +1122,7 @@ class _ForumPageState extends State<ForumPage> {
 
     _titleController.clear();
     _contentController.clear();
+    _threadImage = null;
     _postError = '';
 
     await showModalBottomSheet<void>(
@@ -982,6 +1172,42 @@ class _ForumPageState extends State<ForumPage> {
                   decoration: const InputDecoration(
                     labelText: 'Write your post',
                   ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _creatingThread ? null : _pickThreadImage,
+                      icon: const Icon(Icons.image_outlined, size: 18),
+                      label: Text(
+                        _threadImage == null ? 'Add image' : 'Change image',
+                      ),
+                    ),
+                    if (_threadImage case final image?)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 180),
+                            child: Text(
+                              image.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove image',
+                            onPressed: _creatingThread
+                                ? null
+                                : () => setState(() => _threadImage = null),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
                 if (_postError.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -1033,6 +1259,8 @@ class _ForumPageState extends State<ForumPage> {
   Future<void> _openCommentsSheet(Map<String, dynamic> thread) async {
     final threadId = int.tryParse(thread['id']?.toString() ?? '') ?? 0;
     _commentsOpen[threadId] = true;
+    _commentController.clear();
+    _replyTargets[threadId] = null;
     await _loadComments(threadId);
     if (!mounted) return;
 
@@ -1043,7 +1271,8 @@ class _ForumPageState extends State<ForumPage> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            final comments = _comments[threadId] ?? [];
+            final comments = _commentTreeFor(threadId);
+            final replyTarget = _replyTargets[threadId];
             return Padding(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
@@ -1121,63 +1350,75 @@ class _ForumPageState extends State<ForumPage> {
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: 10),
                           itemBuilder: (context, index) {
-                            final comment = comments[index];
-                            return Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: const Color(0xffFAFAFB),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: kForumCardBorder),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    comment['author_name']?.toString() ??
-                                        'Anonymous',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(comment['comment']?.toString() ?? ''),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _fmtDate(
-                                      comment['created_at']?.toString() ?? '',
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: kForumTextMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            return _buildCommentNode(
+                              comments[index],
+                              threadId,
+                              0,
+                              setSheetState,
                             );
                           },
                         ),
                       ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-                      child: Row(
+                      child: Column(
                         children: [
-                          Expanded(
-                            child: TextField(
-                              onChanged: (value) => setState(
-                                () => _commentDrafts[threadId] = value,
-                              ),
-                              decoration: const InputDecoration(
-                                hintText: 'Write a reply',
+                          if ((_commentPostError[threadId] ?? '').isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _commentPostError[threadId]!,
+                                  style: const TextStyle(
+                                    color: Colors.red,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          ElevatedButton(
-                            onPressed: () async {
-                              await _postComment(threadId);
-                              if (mounted) setSheetState(() {});
-                            },
-                            child: const Text('Send'),
+                          if (replyTarget != null)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Replying to ${_commentAuthor(threadId, replyTarget)}',
+                                    style: const TextStyle(
+                                      color: kForumPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Cancel reply',
+                                  onPressed: () => setSheetState(
+                                    () => _replyTargets[threadId] = null,
+                                  ),
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                              ],
+                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _commentController,
+                                  decoration: InputDecoration(
+                                    hintText: replyTarget == null
+                                        ? 'Write a comment'
+                                        : 'Write a reply',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              ElevatedButton(
+                                onPressed: () async {
+                                  await _postComment(threadId);
+                                  if (mounted) setSheetState(() {});
+                                },
+                                child: const Text('Send'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1496,26 +1737,33 @@ class _ForumPageState extends State<ForumPage> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              Row(
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: [
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      onPressed: () => _copyLink(threadId),
-                                      child: Text(
-                                        _copiedLink[threadId] == true
-                                            ? 'Copied'
-                                            : 'Copy link',
-                                      ),
+                                  OutlinedButton.icon(
+                                    onPressed: () => _copyLink(threadId),
+                                    icon: const Icon(Icons.copy_rounded),
+                                    label: Text(
+                                      _copiedLink[threadId] == true
+                                          ? 'Copied'
+                                          : 'Copy link',
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: ElevatedButton(
-                                      onPressed: () => Share.share(
-                                        '${thread['title'] ?? 'Forum post'}\n${_threadUrl(threadId)}',
+                                  ElevatedButton.icon(
+                                    onPressed: () => SharePlus.instance.share(
+                                      ShareParams(
+                                        text:
+                                            '${thread['title'] ?? 'Forum post'}\n${_threadUrl(threadId)}',
                                       ),
-                                      child: const Text('Share'),
                                     ),
+                                    icon: const Icon(Icons.share_rounded),
+                                    label: const Text('Share'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: () => _shareOnWhatsApp(thread),
+                                    icon: const Icon(Icons.chat_rounded),
+                                    label: const Text('WhatsApp'),
                                   ),
                                 ],
                               ),
@@ -1573,6 +1821,7 @@ class _ForumPageState extends State<ForumPage> {
                             _selectedCommunity!['member_count']?.toString() ??
                             '0',
                         notMember: _notMember,
+                        joinPending: _joinPending,
                         onJoin: _joinCommunity,
                         joining: _joining,
                       ),
@@ -1634,14 +1883,18 @@ class _ForumPageState extends State<ForumPage> {
                   onTap: (index) {
                     if (index == 2) return;
                     if (index == 3) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Chat coming soon')),
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const MessagingPage(),
+                        ),
                       );
                       return;
                     }
                     if (index == 4) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Alerts coming soon')),
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsPage(),
+                        ),
                       );
                     }
                   },
@@ -1682,11 +1935,17 @@ class _ForumPageState extends State<ForumPage> {
     if (_notMember) {
       return _emptyCard(
         'Join to view posts',
-        _joinError.isEmpty
+        _joinPending
+            ? 'Your request is waiting for community approval.'
+            : _joinError.isEmpty
             ? 'Become a member of this forum to access posts and replies.'
             : _joinError,
-        actionText: _joining ? 'Joining…' : 'Join Forum',
-        onAction: _joining ? null : _joinCommunity,
+        actionText: _joinPending
+            ? 'Request pending'
+            : _joining
+            ? 'Joining…'
+            : 'Join Forum',
+        onAction: _joining || _joinPending ? null : _joinCommunity,
       );
     }
 
@@ -1897,6 +2156,7 @@ class _CommunitySummaryCard extends StatelessWidget {
   final String name;
   final String members;
   final bool notMember;
+  final bool joinPending;
   final bool joining;
   final VoidCallback onJoin;
 
@@ -1904,6 +2164,7 @@ class _CommunitySummaryCard extends StatelessWidget {
     required this.name,
     required this.members,
     required this.notMember,
+    required this.joinPending,
     required this.joining,
     required this.onJoin,
   });
@@ -1951,8 +2212,10 @@ class _CommunitySummaryCard extends StatelessWidget {
                 ),
                 if (notMember) ...[
                   const SizedBox(height: 8),
-                  const Text(
-                    'You need to join this forum to view posts.',
+                  Text(
+                    joinPending
+                        ? 'Your request is waiting for approval.'
+                        : 'You need to join this forum to view posts.',
                     style: TextStyle(color: kForumTextMuted),
                   ),
                 ],
@@ -1961,7 +2224,7 @@ class _CommunitySummaryCard extends StatelessWidget {
           ),
           if (notMember)
             ElevatedButton.icon(
-              onPressed: joining ? null : onJoin,
+              onPressed: joining || joinPending ? null : onJoin,
               icon: joining
                   ? const SizedBox(
                       width: 16,
@@ -1972,7 +2235,13 @@ class _CommunitySummaryCard extends StatelessWidget {
                       ),
                     )
                   : const Icon(Icons.person_add_alt_1_rounded, size: 16),
-              label: Text(joining ? 'Joining…' : 'Join Forum'),
+              label: Text(
+                joinPending
+                    ? 'Request pending'
+                    : joining
+                    ? 'Joining…'
+                    : 'Join Forum',
+              ),
             ),
         ],
       ),

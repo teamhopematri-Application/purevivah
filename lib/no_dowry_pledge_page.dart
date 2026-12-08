@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dowry_api_service.dart';
+
 const Color kProfilePrimary = Color(0xffE91E63);
 const Color kProfileBackground = Color(0xffFFF8FB);
 const Color kProfileCardBorder = Color(0xffECE9F3);
@@ -19,12 +21,44 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
   static const Color _textDark = Color(0xff111827);
   static const Color _textMuted = Color(0xff6B7280);
 
+  final DowryApiService _api = DowryApiService();
+
   bool _pledged = false;
+  bool _ignored = false;
   bool _agreed = false;
   bool _loading = false;
+  bool _loadingStatus = true;
   bool _showModal = false;
   bool _showThankYou = false;
   String _note = '';
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+  }
+
+  Future<void> _loadStatus() async {
+    setState(() {
+      _loadingStatus = true;
+      _loadError = null;
+    });
+    try {
+      final result = await _api.fetchStatus();
+      if (!mounted) return;
+      setState(() {
+        _pledged = result.status == 'pledged';
+        _ignored = result.status == 'ignored';
+        _note = result.note ?? '';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = error.toString());
+    } finally {
+      if (mounted) setState(() => _loadingStatus = false);
+    }
+  }
 
   void _openModal() {
     setState(() {
@@ -35,7 +69,7 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
     });
   }
 
-  void _takePledgeInline() {
+  void _takePledge() {
     if (!_agreed) return;
     _submitPledge();
   }
@@ -44,28 +78,66 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
     setState(() => _showModal = false);
   }
 
-  void _submitPledge() {
-    if (!_agreed) return;
-    setState(() {
-      _loading = true;
-    });
-
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
+  Future<void> _submitPledge() async {
+    if (!_agreed || _loading) return;
+    setState(() => _loading = true);
+    try {
+      await _api.submitPledge(_note);
       if (!mounted) return;
       setState(() {
         _pledged = true;
-        _loading = false;
+        _showModal = true;
         _showThankYou = true;
       });
-    });
+    } catch (error) {
+      _showMessage(error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
-  void _ignoreCard() {
-    setState(() {
-      _pledged = false;
-      _showModal = false;
-      _showThankYou = false;
-    });
+  Future<void> _ignoreCard() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hide this prompt?'),
+        content: const Text(
+          'If you ignore this prompt, it will be hidden from your dashboard.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffC8404D),
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Yes, hide'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _loading = true);
+    try {
+      await _api.ignorePledge();
+      if (!mounted) return;
+      setState(() => _ignored = true);
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      _showMessage(error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -77,6 +149,64 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
     final cardSurface = isDark
         ? Colors.white.withValues(alpha: 0.05)
         : Colors.white;
+
+    if (_loadingStatus) {
+      return Scaffold(
+        backgroundColor: background,
+        appBar: AppBar(
+          backgroundColor: background,
+          title: const Text('No Dowry Pledge'),
+        ),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_loadError != null) {
+      return Scaffold(
+        backgroundColor: background,
+        appBar: AppBar(
+          backgroundColor: background,
+          title: const Text('No Dowry Pledge'),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_loadError!, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _loadStatus,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_ignored) {
+      return Scaffold(
+        backgroundColor: background,
+        appBar: AppBar(
+          backgroundColor: background,
+          title: const Text('No Dowry Pledge'),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'This pledge prompt is hidden from your dashboard.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: secondaryText),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: background,
@@ -126,22 +256,7 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
                           secondaryText: secondaryText,
                           pledged: _pledged,
                           onAction: _pledged ? null : _openModal,
-                        ),
-                        const SizedBox(height: 16),
-                        _PledgeActionCard(
-                          cardSurface: cardSurface,
-                          primaryText: primaryText,
-                          secondaryText: secondaryText,
-                          darkMode: isDark,
-                          agreed: _agreed,
-                          loading: _loading,
-                          note: _note,
-                          onAgreedChanged: (value) =>
-                              setState(() => _agreed = value),
-                          onNoteChanged: (value) =>
-                              setState(() => _note = value),
-                          onSubmit: _takePledgeInline,
-                          pledged: _pledged,
+                          onIgnore: _pledged ? null : _ignoreCard,
                         ),
                         const SizedBox(height: 16),
                         _ValueCard(
@@ -251,7 +366,7 @@ class _NoDowryPledgePageState extends State<NoDowryPledgePage> {
                     onClose: _closeModal,
                     onAgreedChanged: (value) => setState(() => _agreed = value),
                     onNoteChanged: (value) => setState(() => _note = value),
-                    onSubmit: _takePledgeInline,
+                    onSubmit: _takePledge,
                     onIgnore: _ignoreCard,
                   ),
                 ),
@@ -269,6 +384,7 @@ class _HeroCard extends StatelessWidget {
   final Color secondaryText;
   final bool pledged;
   final VoidCallback? onAction;
+  final VoidCallback? onIgnore;
 
   const _HeroCard({
     required this.cardSurface,
@@ -276,6 +392,7 @@ class _HeroCard extends StatelessWidget {
     required this.secondaryText,
     required this.pledged,
     required this.onAction,
+    required this.onIgnore,
   });
 
   @override
@@ -325,6 +442,39 @@ class _HeroCard extends StatelessWidget {
                       : 'Take the pledge and show your values publicly.',
                   style: TextStyle(color: secondaryText),
                 ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (pledged)
+                      const Chip(
+                        avatar: Icon(
+                          Icons.verified_user_rounded,
+                          size: 17,
+                          color: Color(0xff16845B),
+                        ),
+                        label: Text('Pledged'),
+                        backgroundColor: Color(0xffE5F4EB),
+                        side: BorderSide.none,
+                      )
+                    else ...[
+                      FilledButton.icon(
+                        onPressed: onAction,
+                        icon: const Icon(Icons.handshake_outlined),
+                        label: const Text('Take the pledge'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kProfilePrimary,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: onIgnore,
+                        icon: const Icon(Icons.visibility_off_outlined),
+                        label: const Text('Ignore'),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),
@@ -371,135 +521,6 @@ class _ValueCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(body, style: TextStyle(color: secondaryText, height: 1.45)),
-        ],
-      ),
-    );
-  }
-}
-
-class _PledgeActionCard extends StatelessWidget {
-  final Color cardSurface;
-  final Color primaryText;
-  final Color secondaryText;
-  final bool darkMode;
-  final bool agreed;
-  final bool loading;
-  final bool pledged;
-  final String note;
-  final ValueChanged<bool> onAgreedChanged;
-  final ValueChanged<String> onNoteChanged;
-  final VoidCallback onSubmit;
-
-  const _PledgeActionCard({
-    required this.cardSurface,
-    required this.primaryText,
-    required this.secondaryText,
-    required this.darkMode,
-    required this.agreed,
-    required this.loading,
-    required this.pledged,
-    required this.note,
-    required this.onAgreedChanged,
-    required this.onNoteChanged,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardSurface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: kProfileCardBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: const Color(0xffFCE7F3),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.checklist_rtl_rounded,
-                  color: kProfilePrimary,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  pledged ? 'Pledge active' : 'Take the pledge now',
-                  style: TextStyle(
-                    color: primaryText,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: agreed,
-            onChanged: pledged
-                ? null
-                : (value) => onAgreedChanged(value ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(
-              'I understand this pledge is public and I commit to a dowry-free marriage.',
-              style: TextStyle(color: secondaryText),
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            enabled: !pledged,
-            maxLines: 3,
-            onChanged: onNoteChanged,
-            decoration: const InputDecoration(
-              labelText: 'Optional note',
-              hintText: 'Marriage should be based on values, not transactions.',
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'This note and pledge action are shown on the main page.',
-            style: TextStyle(color: secondaryText, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: pledged || loading || !agreed ? null : onSubmit,
-              child: Text(
-                loading
-                    ? 'Submitting...'
-                    : pledged
-                    ? 'Pledged'
-                    : 'Yes, I Pledge',
-              ),
-            ),
-          ),
-          if (pledged && note.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              '“$note”',
-              style: TextStyle(color: primaryText, fontStyle: FontStyle.italic),
-            ),
-          ],
         ],
       ),
     );
@@ -648,6 +669,26 @@ class _PledgeModal extends StatelessWidget {
                                 height: 1.5,
                               ),
                             ),
+                            const SizedBox(height: 18),
+                            Text(
+                              'What happens now',
+                              style: TextStyle(
+                                color: darkMode
+                                    ? Colors.white
+                                    : kProfileTextDark,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              'Your badge is active on your profile and you can appear in searches filtered for pledged members.',
+                              style: TextStyle(
+                                color: darkMode
+                                    ? Colors.white70
+                                    : kProfileTextMuted,
+                                height: 1.45,
+                              ),
+                            ),
                           ],
                         )
                       : Column(
@@ -696,6 +737,7 @@ class _PledgeModal extends StatelessWidget {
                             ),
                             const SizedBox(height: 12),
                             TextField(
+                              maxLength: 500,
                               maxLines: 3,
                               onChanged: onNoteChanged,
                               decoration: InputDecoration(
@@ -725,25 +767,33 @@ class _PledgeModal extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: onIgnore,
-                        child: const Text('Ignore'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: loading || !agreed ? null : onSubmit,
-                        child: Text(
-                          loading ? 'Submitting...' : 'Yes, I Pledge',
+                child: showThankYou
+                    ? SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: onClose,
+                          child: const Text('Close'),
                         ),
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: loading ? null : onIgnore,
+                              child: const Text('Ignore'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: loading || !agreed ? null : onSubmit,
+                              child: Text(
+                                loading ? 'Submitting...' : 'Yes, I Pledge',
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

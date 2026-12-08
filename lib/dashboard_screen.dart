@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 import 'auth_service.dart';
+import 'dowry_api_service.dart';
 import 'widgets/app_top_bar.dart';
 import 'widgets/bottom_nav_bar.dart';
-import 'guardian_management_page.dart';
-import 'profile_status_page.dart';
+import 'guardian_management_screen.dart';
+import 'profile_status_screen.dart';
 import 'no_dowry_pledge_page.dart';
-import 'vouched_users_page.dart';
-import 'shortlisted_profiles_page.dart';
-import 'recently_visited_profiles_page.dart';
-import 'pickiness_test_page.dart';
-import 'mutual_spark_preview_page.dart';
-import 'my_profile_page.dart';
+import 'vouched_users_screen.dart';
+import 'shortlist_live_page.dart';
+import 'recently_visited_profiles_screen.dart';
+import 'pickiness_test_summary_page.dart';
+import 'mutual_spark_page.dart';
+import 'profile_page.dart';
+import 'matches.dart';
+import 'search_page.dart';
 import 'forum_page.dart';
+import 'express_interest_page.dart';
+import 'messaging_page.dart';
+import 'member_profile_api_service.dart';
+import 'notifications_page.dart';
+import 'membership_api_service.dart';
+import 'membership_plans_page.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -28,14 +37,57 @@ class _DashboardScreenState extends State<DashboardScreen> {
   static const Color textMuted = Color(0xff6B7280);
 
   final AuthService _authService = AuthService();
+  final MembershipApiService _membershipApi = MembershipApiService();
+  final DowryApiService _dowryApiService = DowryApiService();
+  final MemberProfileApiService _memberProfileApi = MemberProfileApiService();
 
   bool _loading = true;
+  bool _dowryStatusLoading = true;
+  String _dowryStatus = 'none';
   Map<String, dynamic> _profile = {};
+  List<Map<String, dynamic>> _recentNotifications = [];
+  String _currentPlanName = 'Free Membership';
+  String? _currentPlanExpiry;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadRecentNotifications();
+    _loadCurrentPlan();
+  }
+
+  Future<void> _loadCurrentPlan() async {
+    try {
+      final response = await _membershipApi.fetchMySubscription();
+      final subscription = response['subscription'] is Map
+          ? Map<String, dynamic>.from(response['subscription'] as Map)
+          : null;
+      final plan = response['plan'] is Map
+          ? Map<String, dynamic>.from(response['plan'] as Map)
+          : null;
+      final name = (subscription?['plan_name'] ?? plan?['plan_name'] ?? 'Free')
+          .toString();
+      final displayName = name.toLowerCase().contains('till nikah')
+          ? '10-Year Access'
+          : name.toLowerCase() == 'free'
+          ? 'Free Membership'
+          : name;
+      if (!mounted) return;
+      setState(() {
+        _currentPlanName = displayName;
+        _currentPlanExpiry = subscription?['expiry_date']?.toString();
+      });
+    } catch (error) {
+      debugPrint('Could not load current membership plan: $error');
+    }
+  }
+
+  Future<void> _openMembershipPlans() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MembershipPlansPage()));
+    if (mounted) await _loadCurrentPlan();
   }
 
   Future<void> _loadProfile() async {
@@ -46,6 +98,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _profile = data;
       _loading = false;
     });
+    if (_gender().trim().toLowerCase() == 'male') {
+      await _loadDowryStatus();
+    } else if (mounted) {
+      setState(() => _dowryStatusLoading = false);
+    }
+  }
+
+  Future<void> _loadDowryStatus() async {
+    try {
+      final status = await _dowryApiService.fetchStatus();
+      if (mounted) setState(() => _dowryStatus = status.status);
+    } catch (error) {
+      debugPrint('Could not load No Dowry status: $error');
+    } finally {
+      if (mounted) setState(() => _dowryStatusLoading = false);
+    }
+  }
+
+  Future<void> _loadRecentNotifications() async {
+    try {
+      final response = await _memberProfileApi.fetchNotifications();
+      final raw = response['notifications'];
+      if (!mounted) return;
+      setState(() {
+        _recentNotifications = raw is List
+            ? raw.whereType<Map>().map(Map<String, dynamic>.from).toList()
+            : [];
+      });
+    } catch (error) {
+      debugPrint('Could not load recent notifications: $error');
+    }
   }
 
   String _displayName() {
@@ -69,89 +152,96 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _religion() => (_profile['religion'] ?? '—').toString();
 
   void _comingSoon() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Coming soon')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Coming soon')));
   }
 
   void _openVouchedUsers() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const VouchedUsersPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const VouchedUsersScreen()));
   }
 
   void _openGuardianManagement() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const GuardianManagementPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const GuardianManagementScreen()));
   }
 
   void _openProfileStatus() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const ProfileStatusPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ProfileStatusScreen()));
   }
 
-  void _openNoDowryPledge() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const NoDowryPledgePage(),
-      ),
+  Future<void> _openNoDowryPledge() async {
+    final ignored = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const NoDowryPledgePage()),
     );
+    if (ignored == true && mounted) {
+      setState(() => _dowryStatus = 'ignored');
+    }
   }
 
   void _openShortlistedProfiles() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const ShortlistedProfilesPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ShortlistLivePage()));
+  }
+
+  void _openExpressInterests() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ExpressInterestPage()));
   }
 
   void _openRecentlyVisitedProfiles() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const RecentlyVisitedProfilesPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const RecentlyVisitedProfilesScreen()),
     );
   }
 
   void _openMyProfile() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MyProfilePage(profile: _profile),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => ProfilePage(profile: _profile)));
+  }
+
+  void _openMatches() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MatchesScreen()));
+  }
+
+  void _openSearchPage() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const SearchPage()));
+  }
+
+  void _openNotifications() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationsPage()));
   }
 
   void _openPickinessTest() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const PickinessTestPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PickinessTestSummaryPage()));
   }
 
   void _openMutualSparkPreview() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const MutualSparkPreviewPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MutualSparkPage()));
   }
 
   void _openForumPage() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const ForumPage(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ForumPage()));
   }
 
   @override
@@ -177,7 +267,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       name: _displayName(),
                       matriId: _matriId(),
                       photoUrl: _photoUrl(),
-                      onNotificationTap: _comingSoon,
+                      onNotificationTap: _openNotifications,
                     ),
                     const SizedBox(height: 18),
                     if (_loading)
@@ -185,10 +275,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(24),
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.white,
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(
-                            color: isDark ? Colors.white.withValues(alpha: 0.08) : cardBorder,
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : cardBorder,
                           ),
                         ),
                         child: const Center(child: CircularProgressIndicator()),
@@ -212,10 +306,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 14),
                     _FeatureTile(
                       icon: Icons.group_outlined,
-                      iconBg: const Color(0xffEEE7FF),
-                      iconColor: const Color(0xff7C3AED),
+                      iconBg: const Color(0xffD9FBE9),
+                      iconColor: const Color(0xff16845B),
                       title: 'Guardian Management',
-                      subtitle: 'View guardian notes and son chats',
+                      subtitle: 'Invite and manage trusted family members.',
                       onTap: _openGuardianManagement,
                     ),
                     const SizedBox(height: 12),
@@ -236,15 +330,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       subtitle: 'Red flags and green flags',
                       onTap: _openProfileStatus,
                     ),
-                    const SizedBox(height: 12),
-                    _FeatureTile(
-                      icon: Icons.handshake_outlined,
-                      iconBg: const Color(0xffFCE7F3),
-                      iconColor: const Color(0xffDB2777),
-                      title: 'No Dowry Pledge',
-                      subtitle: 'Public pledge and badge',
-                      onTap: _openNoDowryPledge,
-                    ),
+                    if (!_dowryStatusLoading &&
+                        _gender().trim().toLowerCase() == 'male' &&
+                        _dowryStatus != 'ignored') ...[
+                      const SizedBox(height: 12),
+                      _FeatureTile(
+                        icon: Icons.handshake_outlined,
+                        iconBg: const Color(0xffFCE7F3),
+                        iconColor: const Color(0xffDB2777),
+                        title: 'No Dowry Pledge',
+                        subtitle: 'Public pledge and badge',
+                        onTap: _openNoDowryPledge,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     _FeatureTile(
                       icon: Icons.workspace_premium_outlined,
@@ -269,7 +367,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       iconBg: const Color(0xffE0F2FE),
                       iconColor: const Color(0xff2563EB),
                       title: 'Mutual Spark',
-                      subtitle: 'Preview matched profiles HM14 and HM2611',
+                      subtitle: 'Your two-way interest connections',
                       onTap: _openMutualSparkPreview,
                     ),
                     const SizedBox(height: 12),
@@ -278,46 +376,54 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       iconBg: const Color(0xffFCE7F3),
                       iconColor: const Color(0xffDB2777),
                       title: 'Forum',
-                      subtitle: 'Browse posts, replies, and live community threads',
+                      subtitle:
+                          'Browse posts, replies, and live community threads',
                       onTap: _openForumPage,
                     ),
                     const SizedBox(height: 12),
                     _SectionTitle(
                       title: 'Recent Activity',
                       actionText: 'View all',
-                      onActionTap: _comingSoon,
+                      onActionTap: _openNotifications,
                       isDark: isDark,
                     ),
                     const SizedBox(height: 12),
-                    _ActivityCard(
-                      title: 'Profile updated',
-                      subtitle: 'You edited your photo and bio 2 hours ago.',
-                      time: '2h ago',
-                      icon: Icons.edit_note,
-                      iconColor: const Color(0xffE91E63),
-                      iconBg: const Color(0xffFDE7F0),
-                      isDark: isDark,
-                    ),
-                    const SizedBox(height: 10),
-                    _ActivityCard(
-                      title: 'New match suggestion',
-                      subtitle: '3 profiles matched your preferences today.',
-                      time: 'Today',
-                      icon: Icons.favorite_border,
-                      iconColor: const Color(0xff7C3AED),
-                      iconBg: const Color(0xffEEE7FF),
-                      isDark: isDark,
-                    ),
-                    const SizedBox(height: 10),
-                    _ActivityCard(
-                      title: 'Privacy setting saved',
-                      subtitle: 'Your visibility preferences were updated successfully.',
-                      time: 'Yesterday',
-                      icon: Icons.shield_outlined,
-                      iconColor: const Color(0xff16A34A),
-                      iconBg: const Color(0xffDCFCE7),
-                      isDark: isDark,
-                    ),
+                    if (_recentNotifications.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'No recent alerts',
+                          style: TextStyle(color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else
+                      ..._recentNotifications.take(3).map((notification) {
+                        final type = notification['type']?.toString() ?? '';
+                        final iconColor = type.contains('interest')
+                            ? const Color(0xffD6336C)
+                            : type.contains('chat')
+                            ? const Color(0xff2563EB)
+                            : const Color(0xff0F766E);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _ActivityCard(
+                            title:
+                                notification['message']?.toString() ??
+                                'New notification',
+                            subtitle: type.replaceAll('_', ' '),
+                            time:
+                                notification['time']?.toString() ?? 'Recently',
+                            icon: type.contains('interest')
+                                ? Icons.favorite_border
+                                : type.contains('chat')
+                                ? Icons.chat_bubble_outline
+                                : Icons.notifications_none,
+                            iconColor: iconColor,
+                            iconBg: iconColor.withValues(alpha: 0.12),
+                            isDark: isDark,
+                          ),
+                        );
+                      }),
                   ],
                 ),
               ),
@@ -327,7 +433,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: BottomNavBar(
                 isDark: isDark,
                 currentIndex: 2,
-                onTap: (_) => _comingSoon(),
+                onTap: (index) {
+                  if (index == 0) {
+                    _openMatches();
+                  } else if (index == 1) {
+                    _openSearchPage();
+                  } else if (index == 3) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const MessagingPage()),
+                    );
+                  } else if (index == 4) {
+                    _openNotifications();
+                  } else if (index != 2) {
+                    _comingSoon();
+                  }
+                },
               ),
             ),
           ],
@@ -421,10 +541,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     const Text(
                       'Assalamualaikum',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                      ),
+                      style: TextStyle(color: Colors.white, fontSize: 14),
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -442,13 +559,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: TextButton.icon(
                         onPressed: _openMyProfile,
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
                           minimumSize: const Size(0, 34),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           backgroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
-                        icon: const Icon(Icons.edit_outlined, size: 16, color: primary),
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: primary,
+                        ),
                         label: const Text(
                           'Edit profile',
                           style: TextStyle(
@@ -485,38 +611,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
       children: [
         Expanded(
           child: _StatCard(
+            isDark: isDark,
             value: '0',
-            label: 'Views',
+            label: 'Profile views',
             icon: Icons.visibility_outlined,
-            iconColor: Color(0xff2563EB),
+            iconColor: const Color(0xff2563EB),
+            onTap: _comingSoon,
           ),
         ),
-        SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: _StatCard(
+            isDark: isDark,
             value: '9',
-            label: 'Shortlist',
+            label: 'View shortlist',
             icon: Icons.star_border,
-            iconColor: Color(0xffF59E0B),
+            iconColor: const Color(0xffF59E0B),
             onTap: _openShortlistedProfiles,
           ),
         ),
-        SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: _StatCard(
+            isDark: isDark,
             value: '1',
-            label: 'Interests',
+            label: 'View interests',
             icon: Icons.favorite_border,
-            iconColor: Color(0xffEC4899),
+            iconColor: const Color(0xffEC4899),
+            onTap: _openExpressInterests,
           ),
         ),
-        SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: _StatCard(
+            isDark: isDark,
             value: '24',
-            label: 'Matches',
+            label: 'View matches',
             icon: Icons.auto_awesome_outlined,
-            iconColor: Color(0xffA855F7),
+            iconColor: const Color(0xffA855F7),
+            onTap: _openMatches,
           ),
         ),
       ],
@@ -531,7 +664,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.10) : const Color(0xffE5E7EB),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xffE5E7EB),
           width: 1.2,
         ),
         boxShadow: [
@@ -549,22 +684,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             height: 54,
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  Colors.grey.shade700,
-                  Colors.grey.shade500,
-                ],
+                colors: [Colors.grey.shade700, Colors.grey.shade500],
               ),
               borderRadius: BorderRadius.circular(16),
             ),
             child: const Icon(Icons.star_border, color: Colors.white, size: 30),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Free Plan',
+                  _currentPlanName,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
@@ -573,11 +705,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'You are on free plan',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: textMuted,
-                  ),
+                  _currentPlanExpiry == null
+                      ? 'Your current membership'
+                      : 'Active until ${_currentPlanExpiry!}',
+                  style: TextStyle(fontSize: 13, color: textMuted),
                 ),
               ],
             ),
@@ -590,9 +721,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               borderRadius: BorderRadius.circular(999),
             ),
             child: TextButton.icon(
-              onPressed: _comingSoon,
+              onPressed: _openMembershipPlans,
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
                 foregroundColor: Colors.white,
               ),
               icon: const Text(
@@ -612,19 +746,13 @@ class _MiniInfo extends StatelessWidget {
   final String label;
   final String value;
 
-  const _MiniInfo({
-    required this.label,
-    required this.value,
-  });
+  const _MiniInfo({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
     return RichText(
       text: TextSpan(
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 13,
-        ),
+        style: const TextStyle(color: Colors.white, fontSize: 13),
         children: [
           TextSpan(
             text: '$label ',
@@ -635,9 +763,7 @@ class _MiniInfo extends StatelessWidget {
           ),
           TextSpan(
             text: value,
-            style: const TextStyle(
-              fontWeight: FontWeight.w400,
-            ),
+            style: const TextStyle(fontWeight: FontWeight.w400),
           ),
         ],
       ),
@@ -646,6 +772,7 @@ class _MiniInfo extends StatelessWidget {
 }
 
 class _StatCard extends StatelessWidget {
+  final bool isDark;
   final String value;
   final String label;
   final IconData icon;
@@ -653,6 +780,7 @@ class _StatCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _StatCard({
+    required this.isDark,
     required this.value,
     required this.label,
     required this.icon,
@@ -663,11 +791,15 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xffECE9F3)),
+        color: isDark ? const Color(0xff111827) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xffECE9F3),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -680,30 +812,29 @@ class _StatCard extends StatelessWidget {
         children: [
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w900,
-              color: Color(0xff111827),
+              color: isDark ? Colors.white : const Color(0xff111827),
               height: 1.0,
             ),
           ),
-          const SizedBox(height: 3),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: iconColor),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xff374151),
-                  ),
-                ),
+          const SizedBox(height: 4),
+          Icon(icon, size: 17, color: iconColor),
+          const SizedBox(height: 2),
+          Tooltip(
+            message: label,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              softWrap: true,
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.15,
+                color: isDark ? Colors.white70 : const Color(0xff374151),
               ),
-            ],
+            ),
           ),
         ],
       ),
@@ -755,7 +886,9 @@ class _FeatureTile extends StatelessWidget {
           color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffECE9F3),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xffECE9F3),
           ),
           boxShadow: [
             BoxShadow(
@@ -842,7 +975,9 @@ class _ActivityCard extends StatelessWidget {
         color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xffECE9F3),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xffECE9F3),
         ),
       ),
       child: Row(

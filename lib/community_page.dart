@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 import 'app_config.dart';
 import 'auth_service.dart';
 import 'forum_page.dart';
+import 'messaging_page.dart';
+import 'notifications_page.dart';
 import 'widgets/bottom_nav_bar.dart';
 
 const Color kCommunityPrimary = Color(0xffE91E63);
@@ -53,7 +56,6 @@ class _CommunityPageState extends State<CommunityPage> {
   List<Map<String, dynamic>> _allCommunities = [];
   List<Map<String, dynamic>> _myCommunities = [];
   List<Map<String, dynamic>> _myPosts = [];
-  Map<String, dynamic>? _editCommunity;
   final Map<int, bool> _joinPending = {};
 
   String _visibility = 'public';
@@ -68,6 +70,11 @@ class _CommunityPageState extends State<CommunityPage> {
   bool _lookupsLoading = false;
   bool _stateLoading = false;
   bool _cityLoading = false;
+  bool _profileDefaultsLoading = false;
+  Map<String, dynamic> _profileDefaults = {};
+  XFile? _editImage;
+  bool _editRemoveImage = false;
+  Map<String, dynamic>? _editPost;
 
   @override
   void initState() {
@@ -99,12 +106,192 @@ class _CommunityPageState extends State<CommunityPage> {
 
   String _lookupLabel(Map<String, dynamic> item) {
     return (item['name'] ??
+            item['religion_name'] ??
+            item['country_name'] ??
+            item['state_name'] ??
+            item['city_name'] ??
+            item['caste_name'] ??
             item['label'] ??
             item['title'] ??
             item['value'] ??
             '')
         .toString()
         .trim();
+  }
+
+  String _lookupId(Map<String, dynamic> item) {
+    return (item['id'] ??
+            item['religion_id'] ??
+            item['country_id'] ??
+            item['state_id'] ??
+            item['city_id'] ??
+            item['caste_id'] ??
+            '')
+        .toString()
+        .trim();
+  }
+
+  String? _lookupIdForLabel(List<Map<String, dynamic>> options, String? label) {
+    if (label == null || label.trim().isEmpty) return null;
+    for (final option in options) {
+      if (_lookupLabel(option).toLowerCase() == label.trim().toLowerCase()) {
+        final id = _lookupId(option);
+        return id.isEmpty || id.toLowerCase() == 'nan' ? null : id;
+      }
+    }
+    return null;
+  }
+
+  String _lookupSelection(List<Map<String, dynamic>> options, String? value) {
+    final raw = value?.trim() ?? '';
+    if (raw.isEmpty) return '';
+    for (final option in options) {
+      if (_lookupLabel(option).toLowerCase() == raw.toLowerCase() ||
+          _lookupId(option) == raw) {
+        return _lookupLabel(option);
+      }
+    }
+    return num.tryParse(raw) == null ? raw : '';
+  }
+
+  Future<void> _loadProfileDefaults() async {
+    setState(() => _profileDefaultsLoading = true);
+    try {
+      final token = await _token();
+      if (token == null || token.isEmpty) return;
+
+      final cachedUser = await _authService.getCachedUser();
+      final candidates = <String>[
+        cachedUser?['matriId']?.toString() ?? '',
+        cachedUser?['matri_id']?.toString() ?? '',
+        cachedUser?['userId']?.toString() ?? '',
+        cachedUser?['user_id']?.toString() ?? '',
+      ];
+      final tokenParts = token.split('.');
+      if (tokenParts.length > 1) {
+        try {
+          final payload = jsonDecode(
+            utf8.decode(base64Url.decode(base64Url.normalize(tokenParts[1]))),
+          );
+          if (payload is Map<String, dynamic>) {
+            candidates.addAll([
+              payload['matriId']?.toString() ?? '',
+              payload['matri_id']?.toString() ?? '',
+              payload['matriID']?.toString() ?? '',
+              payload['userId']?.toString() ?? '',
+              payload['user_id']?.toString() ?? '',
+              payload['id']?.toString() ?? '',
+              payload['sub']?.toString() ?? '',
+            ]);
+          }
+        } catch (_) {}
+      }
+
+      for (final candidate in candidates.toSet()) {
+        if (candidate.trim().isEmpty) continue;
+        final response = await http.get(
+          Uri.parse(
+            _apiUrl('/api/forum/users/${Uri.encodeComponent(candidate)}'),
+          ),
+          headers: {'Authorization': 'Bearer $token'},
+        );
+        if (response.statusCode != 200) continue;
+        final profile = jsonDecode(response.body);
+        if (profile is Map<String, dynamic>) {
+          setState(() => _profileDefaults = profile);
+          return;
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _profileDefaults = {});
+    } finally {
+      if (mounted) setState(() => _profileDefaultsLoading = false);
+    }
+  }
+
+  Future<void> _openCreateModal() async {
+    _nameController.clear();
+    _descriptionController.clear();
+    setState(() {
+      _createError = '';
+      _visibility = 'public';
+      _showCreate = true;
+    });
+
+    await _loadLookups();
+    await _loadProfileDefaults();
+    if (!mounted) return;
+
+    final profile = _profileDefaults;
+    final religionRaw =
+        profile['religion_id']?.toString() ?? profile['religion']?.toString();
+    if (religionRaw != null && religionRaw.isNotEmpty) {
+      await _loadLookups(religionId: religionRaw);
+    }
+    if (!mounted) return;
+
+    final countryRaw =
+        profile['country_id']?.toString() ?? profile['country']?.toString();
+    final stateRaw =
+        profile['state_id']?.toString() ?? profile['state']?.toString();
+    setState(() {
+      _religionController.text = _lookupSelection(
+        _religionOptions,
+        profile['religion_display']?.toString() ?? religionRaw,
+      );
+      _casteController.text = _lookupSelection(
+        _casteOptions,
+        profile['caste_display']?.toString() ?? profile['caste']?.toString(),
+      );
+      _genderController.text = _lookupSelection(
+        _genderOptions,
+        profile['gender_display']?.toString() ?? profile['gender']?.toString(),
+      );
+      _maritalStatusController.text = _lookupSelection(
+        _maritalOptions,
+        profile['marital_status_display']?.toString() ??
+            profile['marital_status']?.toString(),
+      );
+      _countryController.text = _lookupSelection(
+        _countryOptions,
+        profile['country_display']?.toString() ?? countryRaw,
+      );
+      _stateController.clear();
+      _cityController.clear();
+    });
+
+    final countryId =
+        profile['country_id']?.toString() ??
+        _lookupIdForLabel(_countryOptions, _countryController.text) ??
+        '';
+    await _loadStates(countryId);
+    if (!mounted) return;
+    setState(() {
+      _stateController.text = _lookupSelection(
+        _stateOptions,
+        profile['state_display']?.toString() ?? stateRaw,
+      );
+    });
+
+    final stateId =
+        profile['state_id']?.toString() ??
+        _lookupIdForLabel(_stateOptions, _stateController.text) ??
+        '';
+    await _loadCities(stateId);
+    if (!mounted) return;
+    setState(() {
+      _cityController.text = _lookupSelection(
+        _cityOptions,
+        profile['city_display']?.toString() ?? profile['city']?.toString(),
+      );
+    });
+  }
+
+  String _profileDefaultLabel(String displayKey, String valueKey) {
+    final display = _profileDefaults[displayKey]?.toString().trim() ?? '';
+    return display.isNotEmpty
+        ? display
+        : _profileDefaults[valueKey]?.toString().trim() ?? '';
   }
 
   Future<void> _loadLookups({String? religionId}) async {
@@ -413,6 +600,13 @@ class _CommunityPageState extends State<CommunityPage> {
       if (res.statusCode == 200 && body?['success'] == true) {
         _nameController.clear();
         _descriptionController.clear();
+        _religionController.clear();
+        _casteController.clear();
+        _countryController.clear();
+        _stateController.clear();
+        _cityController.clear();
+        _genderController.clear();
+        _maritalStatusController.clear();
         setState(() => _showCreate = false);
         await _loadAll();
       } else {
@@ -428,24 +622,47 @@ class _CommunityPageState extends State<CommunityPage> {
     }
   }
 
-  Future<void> _openEditCommunity(Map<String, dynamic> community) async {
-    _editCommunity = community;
-    _editNameController.text = community['name']?.toString() ?? '';
-    _editDescriptionController.text =
-        community['description']?.toString() ?? '';
+  void _openEditPost(Map<String, dynamic> post) {
+    _editPost = post;
+    _editNameController.text = post['title']?.toString() ?? '';
+    _editDescriptionController.text = post['content']?.toString() ?? '';
     setState(() {
       _editError = '';
+      _editImage = null;
+      _editRemoveImage = false;
       _showEdit = true;
     });
   }
 
-  Future<void> _saveEditCommunity() async {
-    final community = _editCommunity;
-    if (community == null) return;
-    final name = _editNameController.text.trim();
-    final description = _editDescriptionController.text.trim();
-    if (name.isEmpty) {
-      setState(() => _editError = 'Community name is required');
+  Future<void> _pickEditImage() async {
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (image == null || !mounted) return;
+      if (await image.length() > 10 * 1024 * 1024) {
+        setState(() => _editError = 'Image must be 10 MB or smaller');
+        return;
+      }
+      setState(() {
+        _editImage = image;
+        _editRemoveImage = false;
+        _editError = '';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _editError = 'Unable to select image');
+    }
+  }
+
+  Future<void> _saveEditPost() async {
+    final post = _editPost;
+    if (post == null) return;
+    final title = _editNameController.text.trim();
+    final content = _editDescriptionController.text.trim();
+    if (title.isEmpty) {
+      setState(() => _editError = 'Post title is required');
+      return;
+    }
+    if (content.isEmpty) {
+      setState(() => _editError = 'Post content is required');
       return;
     }
 
@@ -456,30 +673,44 @@ class _CommunityPageState extends State<CommunityPage> {
 
     try {
       final token = await _token();
-      final res = await http.patch(
-        Uri.parse(_apiUrl('/api/forum/communities/${community['id']}')),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ${token ?? ''}',
-        },
-        body: jsonEncode({
-          'name': name,
-          'description': description,
-          'visibility': community['visibility']?.toString() ?? 'public',
-        }),
+      final request = http.MultipartRequest(
+        'PATCH',
+        Uri.parse(_apiUrl('/api/forum/threads/${post['id']}')),
       );
-      final body = jsonDecode(res.body) as Map<String, dynamic>?;
-      if (res.statusCode == 200 && body?['success'] == true) {
-        setState(() => _showEdit = false);
+      request.headers['Authorization'] = 'Bearer ${token ?? ''}';
+      request.fields['title'] = title;
+      request.fields['content'] = content;
+      if (_editRemoveImage) request.fields['remove_image'] = 'true';
+      final image = _editImage;
+      if (image != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            await image.readAsBytes(),
+            filename: image.name,
+          ),
+        );
+      }
+
+      final response = await request.send();
+      final text = await response.stream.bytesToString();
+      final body = jsonDecode(text) as Map<String, dynamic>?;
+      if (response.statusCode == 200 && body?['success'] == true) {
+        setState(() {
+          _showEdit = false;
+          _editPost = null;
+          _editImage = null;
+          _editRemoveImage = false;
+        });
         await _loadAll();
       } else {
         setState(
-          () => _editError = (body?['message'] ?? 'Failed to update community')
+          () => _editError = (body?['message'] ?? 'Failed to update post')
               .toString(),
         );
       }
     } catch (_) {
-      setState(() => _editError = 'Failed to update community');
+      setState(() => _editError = 'Failed to update post');
     } finally {
       if (mounted) setState(() => _editBusy = false);
     }
@@ -503,9 +734,7 @@ class _CommunityPageState extends State<CommunityPage> {
       if (res.statusCode == 200 &&
           body?['success'] == true &&
           body?['requests'] is List) {
-        requests = List<Map<String, dynamic>>.from(
-          body!['requests'] as List,
-        );
+        requests = List<Map<String, dynamic>>.from(body!['requests'] as List);
       } else {
         requestError = (body?['message'] ?? 'Failed to load requests')
             .toString();
@@ -736,7 +965,21 @@ class _CommunityPageState extends State<CommunityPage> {
                 child: BottomNavBar(
                   isDark: isDark,
                   currentIndex: 2,
-                  onTap: (_) {},
+                  onTap: (index) {
+                    if (index == 3) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const MessagingPage(),
+                        ),
+                      );
+                    } else if (index == 4) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsPage(),
+                        ),
+                      );
+                    }
+                  },
                 ),
               ),
             ],
@@ -744,7 +987,7 @@ class _CommunityPageState extends State<CommunityPage> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => setState(() => _showCreate = true),
+        onPressed: _openCreateModal,
         backgroundColor: kCommunityPrimary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
@@ -802,7 +1045,7 @@ class _CommunityPageState extends State<CommunityPage> {
             runSpacing: 10,
             children: [
               ElevatedButton.icon(
-                onPressed: () => setState(() => _showCreate = true),
+                onPressed: _openCreateModal,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Create Community'),
               ),
@@ -864,7 +1107,7 @@ class _CommunityPageState extends State<CommunityPage> {
         ),
         if (title == 'Browse communities')
           TextButton(
-            onPressed: () => setState(() => _showCreate = true),
+            onPressed: _openCreateModal,
             child: const Text('Create new'),
           ),
       ],
@@ -951,34 +1194,23 @@ class _CommunityPageState extends State<CommunityPage> {
             ),
           ],
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ForumPage(
-                          initialCommunityId: int.tryParse(
-                            community['id']?.toString() ?? '0',
-                          ),
-                        ),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ForumPage(
+                      initialCommunityId: int.tryParse(
+                        community['id']?.toString() ?? '0',
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: const Text('Open'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _openEditCommunity(community),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('Edit'),
-                ),
-              ),
-            ],
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Open forum'),
+            ),
           ),
         ],
       ),
@@ -1070,6 +1302,7 @@ class _CommunityPageState extends State<CommunityPage> {
   }
 
   Widget _buildPostCard(Map<String, dynamic> post) {
+    final image = post['image']?.toString().trim() ?? '';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -1081,9 +1314,35 @@ class _CommunityPageState extends State<CommunityPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            post['title']?.toString() ?? '',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+          if (image.isNotEmpty)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.network(
+                image.startsWith('http') ? image : _apiUrl(image),
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          if (image.isNotEmpty) const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  post['title']?.toString() ?? '',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Edit post',
+                onPressed: () => _openEditPost(post),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
@@ -1169,7 +1428,24 @@ class _CommunityPageState extends State<CommunityPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _ProfileDefaultsCard(),
+            _ProfileDefaultsCard(
+              loading: _profileDefaultsLoading,
+              values: {
+                'Religion': _profileDefaultLabel(
+                  'religion_display',
+                  'religion',
+                ),
+                'Caste': _profileDefaultLabel('caste_display', 'caste'),
+                'Gender': _profileDefaultLabel('gender_display', 'gender'),
+                'Marital status': _profileDefaultLabel(
+                  'marital_status_display',
+                  'marital_status',
+                ),
+                'Country': _profileDefaultLabel('country_display', 'country'),
+                'State': _profileDefaultLabel('state_display', 'state'),
+                'City': _profileDefaultLabel('city_display', 'city'),
+              },
+            ),
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -1254,7 +1530,12 @@ class _CommunityPageState extends State<CommunityPage> {
                           loading: _lookupsLoading,
                           onChanged: (value) {
                             _religionController.text = value ?? '';
-                            _loadLookups(religionId: value);
+                            _casteController.clear();
+                            _loadLookups(
+                              religionId:
+                                  _lookupIdForLabel(_religionOptions, value) ??
+                                  value,
+                            );
                             setState(() {});
                           },
                         ),
@@ -1277,7 +1558,11 @@ class _CommunityPageState extends State<CommunityPage> {
                             _countryController.text = value ?? '';
                             _stateController.clear();
                             _cityController.clear();
-                            _loadStates(value ?? '');
+                            _loadStates(
+                              _lookupIdForLabel(_countryOptions, value) ??
+                                  value ??
+                                  '',
+                            );
                             setState(() {});
                           },
                         ),
@@ -1292,7 +1577,11 @@ class _CommunityPageState extends State<CommunityPage> {
                           onChanged: (value) {
                             _stateController.text = value ?? '';
                             _cityController.clear();
-                            _loadCities(value ?? '');
+                            _loadCities(
+                              _lookupIdForLabel(_stateOptions, value) ??
+                                  value ??
+                                  '',
+                            );
                             setState(() {});
                           },
                         ),
@@ -1403,23 +1692,83 @@ class _CommunityPageState extends State<CommunityPage> {
   }
 
   Widget _buildEditModal() {
+    final existingImage = _editPost?['image']?.toString().trim() ?? '';
     return _FormModal(
-      title: 'Edit Community',
-      subtitle: 'Update the name and description of your community.',
+      title: 'Edit Post',
+      subtitle: 'Update your post and its image.',
       onClose: () => setState(() => _showEdit = false),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _editNameController,
-            decoration: const InputDecoration(labelText: 'Community name'),
+            decoration: const InputDecoration(labelText: 'Post title'),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _editDescriptionController,
             minLines: 3,
             maxLines: 5,
-            decoration: const InputDecoration(labelText: 'Description'),
+            decoration: const InputDecoration(labelText: 'Post content'),
+          ),
+          if (existingImage.isNotEmpty &&
+              !_editRemoveImage &&
+              _editImage == null) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.network(
+                existingImage.startsWith('http')
+                    ? existingImage
+                    : _apiUrl(existingImage),
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ],
+          if (_editImage != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Selected: ${_editImage!.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _editBusy ? null : _pickEditImage,
+                icon: const Icon(Icons.image_outlined),
+                label: Text(_editImage == null ? 'Add image' : 'Replace image'),
+              ),
+              if (existingImage.isNotEmpty && !_editRemoveImage)
+                TextButton.icon(
+                  onPressed: _editBusy
+                      ? null
+                      : () => setState(() {
+                          _editImage = null;
+                          _editRemoveImage = true;
+                        }),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Remove image'),
+                ),
+              if (_editRemoveImage)
+                TextButton.icon(
+                  onPressed: _editBusy
+                      ? null
+                      : () => setState(() => _editRemoveImage = false),
+                  icon: const Icon(Icons.undo_rounded),
+                  label: const Text('Keep current image'),
+                ),
+            ],
           ),
           if (_editError.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -1445,7 +1794,7 @@ class _CommunityPageState extends State<CommunityPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _editBusy ? null : _saveEditCommunity,
+                  onPressed: _editBusy ? null : _saveEditPost,
                   child: _editBusy
                       ? const SizedBox(
                           width: 18,
@@ -1455,7 +1804,7 @@ class _CommunityPageState extends State<CommunityPage> {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('Save'),
+                      : const Text('Save post'),
                 ),
               ),
             ],
@@ -1818,10 +2167,16 @@ class _CommunityTagPreview extends StatelessWidget {
 }
 
 class _ProfileDefaultsCard extends StatelessWidget {
-  const _ProfileDefaultsCard();
+  final bool loading;
+  final Map<String, String> values;
+
+  const _ProfileDefaultsCard({required this.loading, required this.values});
 
   @override
   Widget build(BuildContext context) {
+    final available = values.entries
+        .where((entry) => entry.value.trim().isNotEmpty)
+        .toList();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1830,10 +2185,10 @@ class _ProfileDefaultsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xffBFDBFE)),
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          const Text(
             'Profile defaults',
             style: TextStyle(
               fontSize: 12,
@@ -1841,19 +2196,27 @@ class _ProfileDefaultsCard extends StatelessWidget {
               color: Color(0xff1D4ED8),
             ),
           ),
-          SizedBox(height: 4),
-          Text(
-            'Fields that match your profile are auto-selected for convenience.',
-            style: TextStyle(
-              color: kCommunityTextDark,
-              fontWeight: FontWeight.w600,
+          SizedBox(height: 8),
+          if (loading)
+            const LinearProgressIndicator(minHeight: 2)
+          else if (available.isEmpty)
+            const Text(
+              'No matching profile defaults found yet.',
+              style: TextStyle(fontSize: 12, color: kCommunityTextMuted),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: available
+                  .map(
+                    (entry) => Chip(
+                      label: Text('${entry.key}: ${entry.value}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  )
+                  .toList(),
             ),
-          ),
-          SizedBox(height: 2),
-          Text(
-            'No matching profile defaults found yet.',
-            style: TextStyle(fontSize: 12, color: kCommunityTextMuted),
-          ),
         ],
       ),
     );
