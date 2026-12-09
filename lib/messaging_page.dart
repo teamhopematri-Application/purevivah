@@ -109,7 +109,7 @@ class _MessagingPageState extends State<MessagingPage> {
         final supportResponse = await _api.fetchSupportChatList();
         supportChats = _mapList(supportResponse['chats']);
       } catch (_) {
-        supportChats = [_placeholderChat(_supportId, 'TrueNikaah Support')];
+        supportChats = [_placeholderChat(_supportId, 'Purevivah Support')];
       }
 
       final merged = <Map<String, dynamic>>[

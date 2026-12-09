@@ -655,7 +655,7 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
     final location = _location.isEmpty ? '' : '\nLocation: $_location';
     await SharePlus.instance.share(
       ShareParams(
-        text: '$_name on TrueNikaah\nMatri ID: ${widget.matriId}$location',
+        text: '$_name on Purevivah\nMatri ID: ${widget.matriId}$location',
       ),
     );
   }

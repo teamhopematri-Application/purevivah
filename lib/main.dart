@@ -4,17 +4,17 @@ import 'auth_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const TrueNikaahApp());
+  runApp(const PurevivahApp());
 }
 
-class TrueNikaahApp extends StatelessWidget {
-  const TrueNikaahApp({super.key});
+class PurevivahApp extends StatelessWidget {
+  const PurevivahApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Truenikaah',
+      title: 'Purevivah',
       themeMode: ThemeMode.system,
       theme: ThemeData(
         useMaterial3: true,

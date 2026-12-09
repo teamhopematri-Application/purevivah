@@ -1,9 +1,9 @@
 
-# Project directory tree for Truenikaah
+# Project directory tree for Purevivah
 
 Generated on: 2026-07-12
 
-Root: / (workspace root: Truenikaah)
+Root: / (workspace root: Purevivah)
 
 Files and folders:
 

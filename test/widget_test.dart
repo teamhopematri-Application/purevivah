@@ -5,25 +5,25 @@ import 'package:flutter_app/main.dart';
 void main() {
   testWidgets('App launches with registration screen', (WidgetTester tester) async {
     // Build our app and trigger a frame.
-    await tester.pumpWidget(const TrueNikaahApp());
+    await tester.pumpWidget(const PurevivahApp());
 
     // Verify that the registration screen is displayed
     expect(find.text('Registration'), findsOneWidget);
     expect(find.text('Step 1 of 5'), findsOneWidget);
     
     // Verify that the app title is displayed
-    expect(find.text('TrueNikaah'), findsNothing); // Since it's not on registration screen
+    expect(find.text('Purevivah'), findsNothing); // Since it's not on registration screen
   });
 
   testWidgets('Registration screen has progress indicator', (WidgetTester tester) async {
-    await tester.pumpWidget(const TrueNikaahApp());
+    await tester.pumpWidget(const PurevivahApp());
 
     // Verify progress indicator exists
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 
   testWidgets('Registration screen has navigation buttons', (WidgetTester tester) async {
-    await tester.pumpWidget(const TrueNikaahApp());
+    await tester.pumpWidget(const PurevivahApp());
 
     // Initially, only "Next" button should be visible
     expect(find.text('Next'), findsOneWidget);
@@ -31,7 +31,7 @@ void main() {
   });
 
   testWidgets('Step 1 shows all required fields', (WidgetTester tester) async {
-    await tester.pumpWidget(const TrueNikaahApp());
+    await tester.pumpWidget(const PurevivahApp());
 
     // Verify key fields exist on step 1
     expect(find.text('Contact Verification'), findsOneWidget);

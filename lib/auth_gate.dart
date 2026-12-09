@@ -54,7 +54,7 @@ class _AuthGateState extends State<AuthGate> {
               children: [
                 CircularProgressIndicator(),
                 SizedBox(height: 16),
-                Text('Loading TrueNikaah...'),
+                Text('Loading Purevivah...'),
               ],
             ),
           ),
